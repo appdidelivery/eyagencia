@@ -1015,3 +1015,89 @@ export async function runOneTimeSocialPilot() {
     return {ok:false,status:'blocked',error:message}
   }
 }
+
+
+/** Approved, dated single-image queue for the two independent consumer brands. */
+export async function runConsumerSocialPublishing(now = new Date()) {
+  if (process.env.VERCEL_ENV !== 'production' ||
+      process.env.SOCIAL_AGENT_ENABLED !== 'true' ||
+      process.env.SOCIAL_AGENT_AUTOPUBLISH_ENABLED !== 'true' ||
+      !process.env.SANITY_API_WRITE_TOKEN) return {enabled:false, results:[] as Result[]}
+  const {day} = brazilDay(now)
+  const hour = Number(new Intl.DateTimeFormat('en-GB', {
+    timeZone: TIMEZONE, hour: '2-digit', hourCycle: 'h23',
+  }).format(now))
+  const plans = [
+    {slug:'porcao-de-fe',name:'Porção de Fé',hours:[7]},
+    {slug:'curtindo-brasil',name:'Curtindo Brasil',hours:[8,19]},
+  ]
+  const results: Result[] = []
+  for (const plan of plans) {
+    if (!plan.hours.includes(hour)) continue
+    const suffix = secretSuffix(plan.slug)
+    if (process.env['SOCIAL_QUEUE_ENABLED_' + suffix] !== 'true') {
+      results.push({brand:plan.name,status:'disabled'}); continue
+    }
+    const pageId=process.env['SOCIAL_META_PAGE_ID_' + suffix]
+    const igId=process.env['SOCIAL_META_INSTAGRAM_ID_' + suffix]
+    const token=process.env['SOCIAL_META_PAGE_TOKEN_' + suffix]
+    const handle=process.env['SOCIAL_META_INSTAGRAM_USERNAME_' + suffix]
+    if (!pageId || !igId || !token || !handle || !/^\d+$/.test(pageId) || !/^\d+$/.test(igId)) {
+      results.push({brand:plan.name,status:'credentials-missing'}); continue
+    }
+    const slot = String(hour).padStart(2,'0')
+    const id = 'consumer-social-' + plan.slug + '-' + day + '-' + slot
+    const queueId = 'consumer-queue-' + plan.slug + '-' + day + '-' + slot
+    try {
+      const item = await writeClient.fetch<{caption?:string; imageUrl?:string; approved?:boolean} | null>(
+        '*[_id == $id && _type == "consumerSocialQueue" && approved == true][0]{caption,imageUrl,approved}', {id:queueId})
+      if (!item?.approved || !item.caption?.trim() || !item.imageUrl) {
+        results.push({brand:plan.name,status:'approved-asset-missing'}); continue
+      }
+      const media = new URL(item.imageUrl)
+      if (media.protocol !== 'https:' || media.hostname !== 'cdn.sanity.io' ||
+          !media.pathname.startsWith('/images/')) throw new Error('invalid-media')
+      // Preserve the original composition, including 4:5 devotional artwork.
+      media.search = ''
+      media.searchParams.set('fm','jpg')
+      media.searchParams.set('w','1080')
+      const jpeg=media.toString()
+      if (await writeClient.fetch<boolean>('defined(*[_id == $id][0]._id)',{id})) {
+        results.push({brand:plan.name,status:'already-processed'}); continue
+      }
+      // Confirm the actual Page/IG pairing and username before submitting anything.
+      const res=await fetch(GRAPH_URL+'/'+pageId+'?fields=id,instagram_business_account{id,username}',{
+        headers:{Authorization:'Bearer '+token},cache:'no-store',signal:AbortSignal.timeout(15000)})
+      const account=await res.json().catch(()=>({}))
+      if (!res.ok || account.id!==pageId || account.instagram_business_account?.id!==igId ||
+          String(account.instagram_business_account?.username || '').toLowerCase()!==handle.replace(/^@/,'').toLowerCase()) {
+        results.push({brand:plan.name,status:'meta-identity-unverified'}); continue
+      }
+      const fbToken=await facebookPageToken(pageId,token)
+      try {
+        await writeClient.create({_id:id,_type:'socialPublication',brandName:plan.name,day,
+          topic:'Conteúdo aprovado '+slot+'h',caption:item.caption,imageUrl:jpeg,
+          status:'publishing',attempts:1,createdAt:new Date().toISOString(),
+          publishStartedAt:new Date().toISOString()})
+      } catch {results.push({brand:plan.name,status:'already-reserved-or-storage-error'}); continue}
+      // Never replay a slot after reservation: ambiguous Meta responses require review.
+      const errors:string[]=[]
+      let instagramPostId:string|null=null
+      let facebookPostId:string|null=null
+      try {
+        instagramPostId=await publishInstagram(igId,token,jpeg,item.caption)
+        await writeClient.patch(id).set({instagramPostId}).commit()
+      } catch {errors.push('Instagram: conferir publicação e registros antes de repetir')}
+      try {
+        facebookPostId=await metaPost(pageId+'/photos',fbToken,{url:jpeg,message:item.caption})
+        await writeClient.patch(id).set({facebookPostId}).commit()
+      } catch {errors.push('Facebook: conferir publicação e registros antes de repetir')}
+      const status=errors.length ? (instagramPostId || facebookPostId ? 'partial' : 'failed') : 'published'
+      await writeClient.patch(id).set({status,errors,finishedAt:new Date().toISOString()}).commit()
+      results.push({brand:plan.name,status})
+    } catch {
+      results.push({brand:plan.name,status:'blocked',detail:'Conferir mídia, autorização Meta e armazenamento; sem repetição automática.'})
+    }
+  }
+  return {enabled:true,day,results}
+}
