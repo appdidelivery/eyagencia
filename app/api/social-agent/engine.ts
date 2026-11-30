@@ -1040,7 +1040,7 @@ export async function runConsumerSocialPublishing(now = new Date()) {
     }
     const pageId=process.env['SOCIAL_META_PAGE_ID_' + suffix]
     const igId=process.env['SOCIAL_META_INSTAGRAM_ID_' + suffix]
-    const token=process.env['SOCIAL_META_PAGE_TOKEN_' + suffix]
+    const token=process.env['SOCIAL_META_PAGE_TOKEN_' + suffix] || process.env.SOCIAL_META_PAGE_TOKEN_EYAGENCIA
     const handle=process.env['SOCIAL_META_INSTAGRAM_USERNAME_' + suffix]
     if (!pageId || !igId || !token || !handle || !/^\d+$/.test(pageId) || !/^\d+$/.test(igId)) {
       results.push({brand:plan.name,status:'credentials-missing'}); continue
