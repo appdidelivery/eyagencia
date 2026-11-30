@@ -103,7 +103,7 @@ export async function GET(request: NextRequest) {
     {start:backlogStart,end:now.toISOString()},
   ) : expected
   const catchup = now.getTime()<backlogEnd && publishedSince<expected
-  const retryWindow = now.getUTCHours() >= 13
+  const retryWindow = now.getUTCHours() >= 18
   // One additional attempt per day, only for a failed or stale timed-out job.
   // The separate recovery lock prevents repeated generation or duplicate posts.
   const recovery = Boolean(retryWindow && existing &&
