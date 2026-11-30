@@ -28,7 +28,11 @@ export function repairSeoMetadata<T extends Record<string, unknown>>(article: T)
   const title = clean(article.title)
   const excerpt = clean(article.excerpt)
   const sentences = excerpt.split(/(?<=[.!?])\s+/u)
-  const candidate = [excerpt, ...sentences].find(value => fits(value,110,165))
+  const bodySentences = (Array.isArray(article.sections) ? article.sections : []).flatMap(section => {
+    const paragraphs = (section as {paragraphs?:unknown})?.paragraphs
+    return Array.isArray(paragraphs) ? paragraphs.flatMap(p=>clean(p).split(/(?<=[.!?])\\s+/u)) : []
+  })
+  const candidate = [excerpt, ...sentences, ...bodySentences].find(value => fits(value,110,165))
   return {
     ...article,
     seoTitle: fits(seoTitle,40,70) ? seoTitle : fits(title,40,70) ? title : seoTitle,
