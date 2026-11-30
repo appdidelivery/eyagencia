@@ -10,10 +10,21 @@ const bbox="-27.80,-48.80,-27.35,-48.35";
 export async function discover(brand:Brand){
  const selector=brand==="VELO"?'["amenity"~"^(restaurant|fast_food|cafe)$"]':'["shop"~"^(clothes|furniture|beauty|hairdresser|bakery|gift|optician|florist|sports)$"]';
  const query='[out:json][timeout:12];nwr'+selector+'["name"][~"^(website|contact:website)$"~"^https://"]('+bbox+');out tags 80;';
- const res=await fetch("https://overpass-api.de/api/interpreter?"+new URLSearchParams({data:query}),{headers:{"User-Agent":USER_AGENT},redirect:"error",cache:"no-store",signal:AbortSignal.timeout(18000)});
- if(!res.ok)throw Error("discovery_unavailable");
- const raw=await res.text();if(raw.length>2_000_000)throw Error("discovery_size");
- return candidatesFromOsm(JSON.parse(raw),brand);
+ // A second independent instance is used only for availability failures, not
+ // to bypass a rate limit. Both expose the same attributed OSM data.
+ const endpoints=["https://overpass.private.coffee/api/interpreter","https://overpass-api.de/api/interpreter"];
+ for(const endpoint of endpoints){
+  try{
+   const res=await fetch(endpoint+"?"+new URLSearchParams({data:query}),{headers:{"User-Agent":USER_AGENT},redirect:"error",cache:"no-store",signal:AbortSignal.timeout(18000)});
+   if(res.status===429)throw Error("discovery_rate_limited");
+   if(!res.ok){if(res.status>=500)continue;throw Error("discovery_request_rejected");}
+   const raw=await res.text();if(raw.length>2_000_000)throw Error("discovery_size");
+   const data=JSON.parse(raw);
+   if(!Array.isArray(data?.elements)||data?.remark)continue;
+   return candidatesFromOsm(data,brand);
+  }catch(e){if(e instanceof Error&&["discovery_rate_limited","discovery_size","discovery_request_rejected"].includes(e.message))throw e;}
+ }
+ throw Error("discovery_unavailable");
 }
 // Resolve and pin a public IPv4 address, keep TLS hostname verification.
 // Never follow redirects, attach cookies, forward credentials or fetch images.

@@ -43,7 +43,7 @@
     },
     {
       "path": "/api/cron/prospect-agent",
-      "schedule": "10 12 * * 1-5"
+      "schedule": "10 12 * * 1-3"
     }
   ]
 }

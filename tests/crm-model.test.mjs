@@ -134,3 +134,20 @@ test("agente exige achado real, deduplica empresas e mantém oportunidade em rev
  const row=prospectDraft(c,{...audit,findings:[{title:"Desempenho mobile",detail:"Pontuação 42/100",url:c.site,observedAt:at}]},at,"p1");
  assert.equal(row.status,"em revisão");assert.equal(row.createdBy,"agent:prospect");assert.equal(sameBusiness([row],c),true);assert.equal(sameBusiness([{...row,status:"não contatar",email:"vendas@loja.com.br"}],c),true);
 });
+
+import {outreachWindow,outreachRecipient,outreachKey,PILOT_PER_BRAND} from "../app/lib/prospect-outreach-policy.ts";
+test("SDR permite apenas a janela comercial de segunda a quarta em São Paulo",()=>{
+ assert.equal(outreachWindow(new Date("2026-11-30T12:10:00Z")),true);
+ assert.equal(outreachWindow(new Date("2026-12-01T12:10:00Z")),true);
+ assert.equal(outreachWindow(new Date("2026-12-02T12:10:00Z")),true);
+ assert.equal(outreachWindow(new Date("2026-12-03T12:10:00Z")),false);
+ assert.equal(outreachWindow(new Date("2026-11-30T22:00:00Z")),false);
+ assert.equal(PILOT_PER_BRAND,1);
+});
+test("SDR só contata caixa comercial oficial e reserva por domínio",()=>{
+ assert.equal(outreachRecipient("comercial@loja.com.br","https://www.loja.com.br/"),true);
+ assert.equal(outreachRecipient("pedidos@loja.com.br","https://loja.com.br/"),false);
+ assert.equal(outreachRecipient("pessoa@loja.com.br","https://loja.com.br/"),false);
+ assert.equal(outreachRecipient("contato@outro.com.br","https://loja.com.br/"),false);
+ assert.equal(outreachKey("https://www.loja.com.br/"),outreachKey("https://loja.com.br/contato"));
+});
