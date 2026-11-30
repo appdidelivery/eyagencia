@@ -12,6 +12,11 @@ export const maxDuration = 300
 // Rotating editorial topics grounded in the existing ANPD/MDIC research scope.
 // A topic cannot be repeated within 30 days and a calendar day has one lock.
 const TOPICS = [
+  ['IA no e-commerce: SEO e GEO e qualidade editorial', 'métricas de qualidade editorial SEO GEO'],
+  ['IA no e-commerce: orçamento e custos de infraestrutura', 'planilha de custos de IA para lojas virtuais'],
+  ['IA no e-commerce: CRM e segmentação de clientes', 'revisão de segmentação de CRM com IA'],
+  ['IA no e-commerce: auditoria de catálogo em marketplaces', 'auditoria de catálogo marketplace'],
+  ['IA no e-commerce: métricas de tráfego pago e experimentos', 'avaliação de experimentos de tráfego pago'],
   ['IA no e-commerce: atendimento e revisão humana', 'IA no atendimento de e-commerce'],
   ['IA no e-commerce: métricas e testes de conversão', 'como medir IA no e-commerce'],
   ['IA no e-commerce: governança e proteção de dados', 'governança de IA no e-commerce'],
@@ -89,11 +94,20 @@ export async function GET(request: NextRequest) {
   )
   const olderThanTwoHours = existing?.createdAt &&
     Date.parse(existing.createdAt) < now.getTime() - 2 * 60 * 60 * 1000
-  const retryWindow = now.getUTCHours() >= 18
+  // Temporary catch-up debt: count actual published dates, never backdate articles.
+  const backlogStart = '2026-11-23T00:00:00.000Z'
+  const backlogEnd = Date.parse('2026-12-15T00:00:00.000Z')
+  const expected = Math.max(0, Math.floor((Date.parse(day+'T00:00:00.000Z')-Date.parse(backlogStart))/86400000)+1)
+  const publishedSince = now.getTime()<backlogEnd && existing?.status==='published' ? await writeClient.fetch<number>(
+    'count(*[_type == "post" && !(_id in path("drafts.**")) && publishedAt >= $start && publishedAt <= $end])',
+    {start:backlogStart,end:now.toISOString()},
+  ) : expected
+  const catchup = now.getTime()<backlogEnd && publishedSince<expected
+  const retryWindow = now.getUTCHours() >= 13
   // One additional attempt per day, only for a failed or stale timed-out job.
   // The separate recovery lock prevents repeated generation or duplicate posts.
   const recovery = Boolean(retryWindow && existing &&
-    (existing.status === 'error' ||
+    ((existing.status === 'published' && catchup) || existing.status === 'error' ||
       (existing.status === 'running' && olderThanTwoHours) ||
       // Any unpublished editorial result deserves one evening recovery attempt.
       // The first draft remains preserved; a different topic is freshly checked
@@ -115,10 +129,13 @@ export async function GET(request: NextRequest) {
   const publishedCutoff = new Date(now.getTime() - PUBLISHED_TOPIC_COOLDOWN_DAYS * 24 * 60 * 60 * 1000).toISOString()
   const attemptCutoff = new Date(now.getTime() - REJECTED_TOPIC_COOLDOWN_DAYS * 24 * 60 * 60 * 1000).toISOString()
   const start = Math.floor(now.getTime() / 86400000) % TOPICS.length
+  const priorityTopics = TOPICS.filter(t=>/SEO e GEO e qualidade editorial|orçamento e custos de infraestrutura/.test(t[0]))
+  const rotated = [...TOPICS.slice(start),...TOPICS.slice(0,start)]
+  const ordered = recovery ? [...priorityTopics,...rotated.filter(t=>!priorityTopics.includes(t))] : rotated
   let selected: (typeof TOPICS)[number] | undefined
   let unavailable = 0
   for (let i = 0; i < TOPICS.length; i++) {
-    const topic = TOPICS[(start + i) % TOPICS.length]
+    const topic = ordered[i]
     const recoverySameTopic = Boolean(recovery && topic[0] === existing?.topic)
     if (recoverySameTopic) continue
     const [recentlyPublished, recentlyAttempted] = await Promise.all([

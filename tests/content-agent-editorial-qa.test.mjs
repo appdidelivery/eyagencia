@@ -56,3 +56,12 @@ test('recovery bank has distinct relevant drafts and passes structural checks',(
  assert.equal(recoveryGuides('tema não coberto',sources).length,0)
  assert.equal(recoveryGuides(topics[0],sources)[0].slug,drafts[0].slug)
 })
+
+test('expanded recovery inventory covers editorial metrics and budget',()=>{
+ const sources=[{title:'Fonte 1',url:'https://example.org/1'},{title:'Fonte 2',url:'https://example.org/2'}]
+ for(const topic of ['IA no e-commerce: métricas de revisão editorial','IA no e-commerce: orçamento e custos de infraestrutura']){
+   const draft=recoveryGuides(topic,sources)[0]
+   assert.ok(draft,topic)
+   assert.deepEqual(checkArticleQuality(draft,[]),[],draft.slug)
+ }
+})
