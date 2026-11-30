@@ -33,6 +33,7 @@ export async function GET(request:Request){
  const key=process.env.EY_PAGESPEED_API_KEY;if(!key)return json({error:"pagespeed_key_missing"},503);
  const date=new Date().toISOString().slice(0,10);
  const lockPath="ey-crm/prospect-agent/runs/"+date+".json";
+ let sent=0;
  try{
   const cfg=config(),initial=await snapshot(cfg);
   // Claim one run per UTC day. No retry after uncertain writes or a partial run.
@@ -73,7 +74,6 @@ export async function GET(request:Request){
    if(!stored||!savedIds.every(id=>stored.rows.some(r=>r.id===id&&r.status==="em revisão"&&r.createdBy==="agent:prospect")))throw Error("write_not_verified");
    added=savedIds.length;
   }
-  let sent=0;
   const sentByBrand:Record<Brand,number>={EYAGENCIA:0,VELO:0};
   for(const r of results){
    if(!r.row||!r.message||!savedIds.includes(r.row.id))continue;
@@ -90,7 +90,7 @@ export async function GET(request:Request){
    catch(e){if(e instanceof CrmError&&e.status===409){r.reason="prior_attempt";continue;}throw e;}
    const outcome=await sendFirstContact(m);
    r.reason=outcome.state==="accepted"?"smtp_accepted":outcome.reason;
-   if(outcome.state==="accepted"){sent++;sentByBrand[r.brand]++;}
+   if(outcome.state==="accepted"){sent++;sentByBrand[r.brand]++;console.info("[prospect-agent] smtp_accepted",{date,brand:r.brand,rowId});}
    const record=await readSnapshot(sendPath,cfg);
    if(record)await writeSnapshot([{date,brand:r.brand,rowId,...outcome}],cfg,sendPath,record.version);
    // Record acceptance only, not inbox delivery. If the CRM changed, keep the
@@ -105,5 +105,5 @@ export async function GET(request:Request){
   const summary={date,added,results:results.map(({row,message,...rest})=>rest),sent,sentByBrand};
   const ledger=await readSnapshot(lockPath,cfg);if(ledger)await writeSnapshot([{...summary,state:"completed"}],cfg,lockPath,ledger.version);
   console.info("[prospect-agent]",summary);return json(summary);
- }catch(e){const code=e instanceof CrmError?"storage_conflict_or_unavailable":e instanceof Error&&["crm_not_initialized","archive_invalid","storage_unavailable","write_not_verified"].includes(e.message)?e.message:"run_failed";console.warn("[prospect-agent]",{date,code});return json({error:code,date,sent:0},503);}
+ }catch(e){const code=e instanceof CrmError?"storage_conflict_or_unavailable":e instanceof Error&&["crm_not_initialized","archive_invalid","storage_unavailable","write_not_verified"].includes(e.message)?e.message:"run_failed";console.warn("[prospect-agent]",{date,code,sent});return json({error:code,date,sent,partial:true},503);}
 }
