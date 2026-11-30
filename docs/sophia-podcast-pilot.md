@@ -1,0 +1,6 @@
+# Sophia — podcast piloto Gemini TTS
+Modelo e configuração derivados da exportação do AI Studio: gemini-3.8-flash-tts, v1beta, Fola/Rami, VERBATIM, seis falas em português.
+O módulo em scripts/sophia-podcast-tts.mjs não chama a API sem autorização explícita.
+A rota /api/sophia/podcast-pilot só funciona em Preview com SOPHIA_PODCAST_PILOT_SECRET (mínimo 32 caracteres). GET autenticado verifica disponibilidade do modelo sem gerar áudio. POST autenticado exige também SOPHIA_PODCAST_PILOT_ENABLED=true, SOPHIA_GEMINI_API_KEY e SANITY_API_WRITE_TOKEN. Configure segredo e flag apenas na branch de preview, nunca em NEXT_PUBLIC.
+Antes de habilitar, confirmar cotas, faturamento e aprovação de custo da chave Gemini. POST tem reserva persistente única no Sanity; em falha ou resposta ambígua não repetir automaticamente. O WAV é salvo como arquivo Sanity para revisão humana (CDN público por URL, não publicar o link antes da aprovação). Nenhuma postagem, cron ou publicação RSS é acionada.
+Testes: npm run test:sophia. Antes de ativar, validar build, GET do modelo, gerar um único piloto autorizado e ouvir o áudio completo. Depois implementar MP3, metadados e RSS, autorização dos canais e publicação. O export do AI Studio demonstra o modelo no navegador, não confirma ainda a disponibilidade da chave do servidor.
