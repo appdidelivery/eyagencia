@@ -5,7 +5,7 @@ Não altera as rotinas atuais de EYAGENCIA e Velo Delivery. Sem geração autom�
 ## Configuração (somente produção)
 Para cada sufixo PORCAO_DE_FE e CURTINDO_BRASIL:
 - SOCIAL_META_PAGE_ID_<SUFIXO>
-- SOCIAL_META_PAGE_TOKEN_<SUFIXO> (credencial autorizada do usuário de sistema; nunca publicar em logs)
+- SOCIAL_META_PAGE_TOKEN_<SUFIXO> (opcional; na ausência, usa SOCIAL_META_PAGE_TOKEN_EYAGENCIA exclusivamente no servidor, com verificação de identidade e vínculo de cada destino; nunca publicar em logs)
 - SOCIAL_META_INSTAGRAM_ID_<SUFIXO>
 - SOCIAL_META_INSTAGRAM_USERNAME_<SUFIXO>
 - SOCIAL_QUEUE_ENABLED_<SUFIXO> = true somente após validação de identidade, fila e permissões.
