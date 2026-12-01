@@ -92,7 +92,7 @@ export default function RootLayout({
           id="gtm-interaction"
           dangerouslySetInnerHTML={{
             __html: `
-              if (location.pathname !== '/admin' && !location.pathname.startsWith('/admin/')) {
+              if (location.pathname !== '/admin' && !location.pathname.startsWith('/admin/') && location.pathname !== '/sophia' && !location.pathname.startsWith('/sophia/')) {
               let gtmLoaded = false;
               function loadGTM() {
                 if (gtmLoaded) return;

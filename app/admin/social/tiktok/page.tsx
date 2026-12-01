@@ -18,7 +18,7 @@ export default async function TikTokSandbox({searchParams}:{searchParams:Promise
    <p>Callback: <code>{TIKTOK_REDIRECT_URI}</code></p>
    {proof?<p role="status">Identidade retornada pelo TikTok: <strong>{proof.label}</strong> (ID final {proof.openIdSuffix}). Confira se corresponde à conta piloto. Nenhum token foi armazenado.</p>:status?<p role="status">{messages[status]||'Não há evidência de autorização válida nesta sessão.'}</p>:null}
    <form method="post" action="/api/auth/tiktok/connect">
-    <label><input type="checkbox" name="consent" value="yes" required/> Autorizo a leitura temporária do meu nome de exibição e identificador TikTok para verificar esta integração. Não autorizo publicação.</label>
+    <label><input type="checkbox" name="consent" value="yes" required/> Li os <a href="/sophia/termos" target="_blank" rel="noreferrer">termos do piloto</a> e a <a href="/sophia/privacidade" target="_blank" rel="noreferrer">política de privacidade</a> e autorizo a leitura temporária do meu nome de exibição e identificador TikTok para verificar esta integração. Não autorizo publicação.</label>
     <p><button type="submit" disabled={!configured}>Testar autorização TikTok</button></p>
    </form>
   </section>
