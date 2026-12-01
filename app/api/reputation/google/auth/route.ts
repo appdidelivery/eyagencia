@@ -14,8 +14,8 @@ export async function GET() {
     url.searchParams.set("response_type", "code");
     url.searchParams.set("scope", "https://www.googleapis.com/auth/business.manage");
     url.searchParams.set("access_type", "offline");
-    url.searchParams.set("prompt", "consent");
-    url.searchParams.set("include_granted_scopes", "true");
+    url.searchParams.set("prompt", "consent select_account");
+    url.searchParams.set("include_granted_scopes", "false");
     url.searchParams.set("state", state);
     return NextResponse.redirect(url);
   } catch (error) {
