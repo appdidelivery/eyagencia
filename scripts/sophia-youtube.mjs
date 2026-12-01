@@ -43,7 +43,8 @@ async function tokenRequest(settings,params,fetcher=fetch){
 }
 export async function exchange(settings,code,verifier,fetcher=fetch){
  const t=await tokenRequest(settings,{grant_type:'authorization_code',code,redirect_uri:REDIRECT_URI,code_verifier:verifier},fetcher)
- if(!t.refresh_token||!YT_SCOPES.every(s=>String(t.scope||'').split(' ').includes(s)))throw Error('missing-offline-or-scope')
+ if(!YT_SCOPES.every(s=>String(t.scope||'').split(' ').includes(s)))throw Error('missing-required-scopes')
+ if(!t.refresh_token)throw Error('missing-refresh-token')
  return t
 }
 export async function refresh(settings,refreshToken,fetcher=fetch){
@@ -54,7 +55,9 @@ export async function verifyChannel(accessToken,fetcher=fetch,expectedChannel=PI
  const r=await fetcher('https://www.googleapis.com/youtube/v3/channels?part=id,snippet&mine=true',{headers:{Authorization:'Bearer '+accessToken},redirect:'error',cache:'no-store',signal:AbortSignal.timeout(15000)})
  if(!r.ok)throw Error('channel-read-failed')
  const j=await r.json();const items=j.items||[]
- if(items.length!==1||items[0].id!==expectedChannel)throw Error('wrong-channel')
+ if(items.length===0)throw Error('no-youtube-channel')
+ if(items.length!==1)throw Error('ambiguous-youtube-channel')
+ if(items[0].id!==expectedChannel)throw Error('wrong-channel')
  return {id:items[0].id,title:String(items[0].snippet?.title||'Porção de Fé')}
 }
 export async function uploadPilot({accessToken,media,permit=false,fetcher=fetch}){
