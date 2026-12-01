@@ -67,3 +67,28 @@ const uniqueScenes=new Set(Array.from({length:5},(_,i)=>premiumComposition({
 })))
 if(uniqueScenes.size<3) throw Error('Insufficient creative variation')
 console.log('[art-direction-v3] brand playbooks, photo treatments and layout variety passed')
+
+const {buildVeloBlogFrames,makeVeloBlogSvg}=await import('./velo-blog-editorial.mjs')
+const {renderBrandStoryArt}=await import('./render-brand-art.mjs')
+const article={
+ title:'SEO local para restaurantes com canal próprio',
+ excerpt:'Informações completas ajudam os clientes a localizar o restaurante com facilidade.',
+ sections:[
+  {title:'Por que o SEO local é essencial?',text:'Revise o nome, endereço e telefone do restaurante nos canais digitais. Confira os horários antes de cada feriado para evitar dúvidas.'},
+  {title:'Como o canal próprio impulsionas as buscas locais',text:'Mantenha o cardápio acessível pelo celular e atualizado para os clientes. Responda às perguntas sobre as opções e as formas de entrega.'},
+  {title:'Métricas e próximos testes',text:'Acompanhe as dúvidas recebidas no atendimento e registre melhorias. Revise as informações públicas sempre que houver mudança na operação.'}
+ ]}
+const editorial=buildVeloBlogFrames(article)
+if(editorial.length!==8||new Set(editorial.slice(1,7).map(x=>x.body)).size!==6||
+   editorial.some(x=>/impulsionas|…|\.\.\./i.test(x.heading+' '+x.body)))
+ throw Error('Velo editorial text must be complete and unique')
+const svgs=editorial.map((frame,i)=>makeVeloBlogSvg(frame,i,{photo:i===0}))
+for(const [i,svg] of svgs.entries()){
+  if(svg.includes('data-official-velo-logo')!==(i===0||i===7))
+    throw Error('Velo editorial logo placement')
+  if(svg.includes('id="cover"')!==(i===0))throw Error('Velo photo must appear only on the cover')
+  await renderBrandArt(svg,i===0?{backgroundBuffer:photography}:{})
+}
+const story=await renderBrandStoryArt(makeVeloBlogSvg(editorial[0],0,{story:true}))
+if((await sharp(story).metadata()).height!==1920)throw Error('Velo editorial story invalid')
+console.info('[velo-blog-editorial] distinct complete copy, eight layouts, cover only photo and vertical story passed')
