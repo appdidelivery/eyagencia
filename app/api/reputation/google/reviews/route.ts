@@ -1,6 +1,5 @@
 import { NextResponse } from "next/server";
-import { evaluateReview, type ReviewInput } from "@/app/reputacao/engine";
-import { pattyProfile } from "@/app/reputacao/patty-data";
+import type { ReviewInput } from "@/app/reputacao/engine";
 import { getGoogleAccessToken } from "@/app/lib/reputation-google-session";
 
 const starToNumber: Record<string, number> = {
@@ -15,14 +14,15 @@ export async function GET(request: Request) {
   const url = new URL(request.url);
   const locationId = url.searchParams.get("locationId")?.replace(/^locations\//, "").trim();
 
-  if (!locationId) {
-    return NextResponse.json({ error: "locationId é obrigatório." }, { status: 400 });
+  const accountId = url.searchParams.get("accountId")?.trim();
+  if (!accountId || !/^\d+$/.test(accountId) || !locationId || !/^\d+$/.test(locationId)) {
+    return NextResponse.json({ error: "accountId e locationId válidos são obrigatórios." }, { status: 400 });
   }
 
   try {
     const accessToken = await getGoogleAccessToken();
     const endpoint = new URL(
-      `https://mybusiness.googleapis.com/v4/accounts/-/locations/${encodeURIComponent(locationId)}/reviews`
+      `https://mybusiness.googleapis.com/v4/accounts/${encodeURIComponent(accountId)}/locations/${encodeURIComponent(locationId)}/reviews`
     );
     endpoint.searchParams.set("pageSize", "50");
     endpoint.searchParams.set("orderBy", "update_time desc");
@@ -46,9 +46,8 @@ export async function GET(request: Request) {
       };
 
       return {
-        source: item,
         review,
-        decision: evaluateReview(review, pattyProfile),
+        decision: { risk: 'nao_avaliado', action: 'somente leitura', response: '' },
       };
     });
 
@@ -60,7 +59,7 @@ export async function GET(request: Request) {
       averageRating: data.averageRating,
       totalReviewCount: data.totalReviewCount,
       reviews: items,
-    });
+    }, {headers:{"Cache-Control":"private, no-store"}});
   } catch (error) {
     return NextResponse.json(
       { error: error instanceof Error ? error.message : "Falha ao consultar avaliações." },
