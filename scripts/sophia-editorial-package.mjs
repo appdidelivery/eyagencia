@@ -19,7 +19,7 @@ export function reviewEditorial(p={}){
  const tags=list(p.tags)
  if(tags.length<3||tags.length>15||tags.some(t=>!nonempty(t))||new Set(tags.map(t=>String(t).toLowerCase().trim())).size!==tags.length||tags.join(',').length+tags.length*2>500)issues.push('tags-invalid')
  const hashtags=list(p.hashtags)
- if(hashtags.length>5||hashtags.some(t=>typeof t!=='string'||!/^#[\p{L}\p{N}_]+$/u.test(t)))issues.push('hashtags-invalid')
+ if(hashtags.length<1||hashtags.length>5||hashtags.some(t=>typeof t!=='string'||!/^#[\p{L}\p{N}_]+$/u.test(t)))issues.push('hashtags-invalid')
  if(!list(p.sources).length||p.sources.some(s=>!nonempty(s?.reference)||s.checked!==true||s.url&&!validLink(s.url)))issues.push('sources-unverified')
  if(p.brand==='porcao-de-fe'&&!list(p.sources).some(s=>s?.kind==='scripture'&&nonempty(s.reference)))issues.push('scripture-reference-required')
  if(p.brand==='curtindo-brasil'&&p.pillar==='ofertas-verificadas'&&(!nonempty(p.offerCheckedAt)||!validLink(p.offerUrl)||p.offerAvailable!==true))issues.push('offer-not-verified')
@@ -32,7 +32,7 @@ export function reviewEditorial(p={}){
 export function prepareYouTubeEditorial(p){
  const check=reviewEditorial(p)
  if(!check.ready)throw Error('editorial-blocked:'+check.issues.join(','))
- const description=[p.description.trim(),'Fontes: '+p.sources.map(s=>s.reference+(s.url?' — '+s.url:'')).join('; '),p.cta.trim(),...p.aiGenerated?['Narração ou elementos produzidos com inteligência artificial.']:[],p.hashtags.join(' ')].filter(Boolean).join('\n\n')
+ const description=[p.description.trim(),'Fontes: '+p.sources.map(s=>s.reference+(s.url?' — '+s.url:'')).join('; '),p.cta.trim(),...(p.aiGenerated?['Narração ou elementos produzidos com inteligência artificial.']:[]),p.hashtags.join(' ')].filter(Boolean).join('\n\n')
  if(Buffer.byteLength(description,'utf8')>5000)throw Error('description-too-long')
  return {snippet:{title:p.title.trim(),description,tags:p.tags,categoryId:'22',defaultLanguage:'pt-BR'},status:{selfDeclaredMadeForKids:false,containsSyntheticMedia:p.aiGenerated===true}}
 }
