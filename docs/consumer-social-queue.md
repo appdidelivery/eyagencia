@@ -2,6 +2,10 @@
 Cron independente: 07h Porção de Fé; 08h e 19h Curtindo Brasil, America/Sao_Paulo.
 Não altera as rotinas atuais de EYAGENCIA e Velo Delivery. Sem geração automática de imagens, ofertas ou legendas.
 
+## Premissa criativa obrigatória
+Produzir as artes com GPT Image, fotografia original realista, headline forte, descrição curta na própria arte e CTA visível. Porção de Fé: tipografia ampla e contraste para público 45+, acolhimento e compartilhamento, sem promessas espirituais nem culpa. Curtindo Brasil: fotografia de destino plausível, convite para salvar, compartilhar ou planejar, sem preços e escassez inventados.
+A rotina preserva a arte original aprovada por um operador e revisa o JPEG final com Gemini. Nota mínima 70/100; falhas críticas de legibilidade, CTA/descrição ausentes, imagem incompatível ou informação enganosa impedem o envio. Sem regeneração automática nem alteração de cronograma. A revisão acrescenta uma chamada de baixo volume ao Gateway.
+ 
 ## Configuração (somente produção)
 Para cada sufixo PORCAO_DE_FE e CURTINDO_BRASIL:
 - SOCIAL_META_PAGE_ID_<SUFIXO>
