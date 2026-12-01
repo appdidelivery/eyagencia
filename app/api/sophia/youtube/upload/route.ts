@@ -5,7 +5,8 @@ export const runtime='nodejs'
 export const dynamic='force-dynamic'
 export const maxDuration=180
 export async function POST(request:NextRequest){
- if(!session(request)||request.nextUrl.origin!==OAUTH_ORIGIN||request.headers.get('origin')!==OAUTH_ORIGIN)return page('<p>Autorização necessária.</p>',403)
+ if(!session(request))return page('<p>Sessão do canal expirada ou ausente. Reconecte a conta do Porção de Fé.</p><p><a href="/api/sophia/youtube/status">Voltar ao painel</a></p>',403)
+ if(request.nextUrl.origin!==OAUTH_ORIGIN||request.headers.get('origin')!==OAUTH_ORIGIN)return page('<p>O navegador não confirmou a origem do formulário. Abra o painel novamente e selecione o arquivo.</p><p><a href="/api/sophia/youtube/status">Voltar ao painel</a></p>',403)
  const len=Number(request.headers.get('content-length')||0)
  if(len<=0||len>4*1024*1024)return page('<p>Arquivo inválido.</p>',413)
  try{
