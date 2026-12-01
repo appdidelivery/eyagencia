@@ -18,6 +18,8 @@ import {academyCompletionType} from './academyCompletionType'
 
 import {sophiaVideoType} from './sophiaVideoType'
 
+import {sophiaEditorialAssetType} from './sophiaEditorialAssetType'
+
 export const schema: { types: SchemaTypeDefinition[] } = {
-  types: [sophiaVideoType, blockContentType, categoryType, postType, authorType, aiContentJobType, socialBrandType, socialPublicationType, socialPackageType, socialNewsPostType, socialNativeRepostType, blogFeedbackType, diegoBookType, diegoFloodChapterType, diegoFloodMediaType, academyCompletionType],
+  types: [sophiaEditorialAssetType, sophiaVideoType, blockContentType, categoryType, postType, authorType, aiContentJobType, socialBrandType, socialPublicationType, socialPackageType, socialNewsPostType, socialNativeRepostType, blogFeedbackType, diegoBookType, diegoFloodChapterType, diegoFloodMediaType, academyCompletionType],
 }
