@@ -1,4 +1,4 @@
-import {makeSocialSvg} from './social-media-render.mjs'
+import {makeSocialSvg,verifySocialVisual} from './social-media-render.mjs'
 import sharp from 'sharp'
 
 const pkg={title:'IA no e-commerce: métricas e testes de conversão',sourceSlug:'ia-metricas'}
@@ -37,3 +37,22 @@ const premiumPhoto=makeSocialSvg(pkg,{kind:'cover',title:'Uma estratégia para c
 if(!premiumPhoto.includes('premiumPhotoTint') || premiumPhoto.includes('fill="#06222a" opacity=".76"'))
   throw Error('Photographic cover still has oversized text overlay card')
 console.info('[art-direction-v3] EYAGENCIA carousel art and photo treatment passed')
+
+/* Regression: the old white-pixel test rejected short, fully accented covers.
+   Compare the actual image and exact no-headline background on a bright photo. */
+for(const kind of ['carousel','story']){
+  const height=kind==='story'?1920:1350
+  const frame={kind:'cover',title:'Dados reais',text:'Confira o artigo completo.'}
+  const base=await sharp({create:{width:1080,height,channels:3,background:'#ffffff'}}).png().toBuffer()
+  const render=async layer=>sharp(Buffer.from(makeSocialSvg(pkg,frame,kind,0,8,true,layer))).png().toBuffer()
+  const compose=async layer=>sharp(base).composite([{input:await render(layer)}]).png().toBuffer()
+  const mask=await render('headline-mask')
+  const background=await compose('background')
+  const final=await compose('full')
+  await verifySocialVisual(final,kind,mask,background)
+  let rejected=false
+  try {await verifySocialVisual(background,kind,mask,background)}
+  catch(error){rejected=String(error.message).includes('contrast/glyph QA')}
+  if(!rejected)throw Error('Missing headline was not rejected')
+}
+console.info('[social-contrast-regression] short accent covers on bright photos pass; absent headlines fail')
