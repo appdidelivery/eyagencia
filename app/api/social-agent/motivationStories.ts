@@ -1,6 +1,7 @@
 import {writeClient} from '../../../sanity/lib/writeClient'
 import {makeBrandMotivationStorySvg} from '../../../scripts/brand-social-visual.mjs'
 import {renderBrandStoryArt} from '../../../scripts/render-brand-art.mjs'
+import {makeVeloBlogSvg} from '../../../scripts/velo-blog-editorial.mjs'
 
 type BrandSlug='eyagencia'|'velo-delivery'
 type PublishedFeed={_id:string;_rev:string;topic?:string;instagramPostId?:string;
@@ -62,8 +63,8 @@ async function ready(containerId:string,token:string){
   }
   throw Error('meta_story_not_ready')
 }
-async function publishBrandStory(brand:BrandSlug,day:string,weekday:string):Promise<Outcome>{
-  const id='social-'+brand+'-'+day
+async function publishBrandStory(brand:BrandSlug,day:string,weekday:string,blog=false):Promise<Outcome>{
+  const id=blog?'social-blog-velo-delivery-'+day:'social-'+brand+'-'+day
   const post=await writeClient.fetch<PublishedFeed|null>(
     '*[_type=="socialPublication"&&_id==$id][0]'+
     '{_id,_rev,topic,instagramPostId,storyStatus,storyAttempts,storyPublishStartedAt}',
@@ -88,11 +89,10 @@ async function publishBrandStory(brand:BrandSlug,day:string,weekday:string):Prom
   let publishStarted=false
   try{
     const closing=weekday==='Fri'
-    const png=await renderBrandStoryArt(makeBrandMotivationStorySvg({
-      slug:brand,topic:post.topic,date:day,closing,
-    }))
+    const svg=blog?makeVeloBlogSvg({heading:post.topic,body:''},0,{story:true}):makeBrandMotivationStorySvg({slug:brand,topic:post.topic,date:day,closing})
+    const png=await renderBrandStoryArt(svg)
     const asset=await writeClient.assets.upload('image',png,{
-      filename:'weekly-story-'+brand+'-'+day+'.png',
+      filename:(blog?'blog-story-':'weekly-story-')+brand+'-'+day+'.png',
       contentType:'image/png',
     })
     const imageUrl=storyJpeg(asset.url)
@@ -136,6 +136,10 @@ export async function runWeeklyMotivationStories(){
   if(!process.env.SANITY_API_WRITE_TOKEN)
     return {enabled:true,results:[{brand:'eyagencia' as BrandSlug,status:'sanity_missing'}]}
   const {day,weekday}=localDate()
+  if(['Tue','Sun'].includes(weekday)){
+    const result=await publishBrandStory('velo-delivery',day,weekday,true)
+    return {enabled:true,day,results:[result]}
+  }
   if(!['Mon','Fri'].includes(weekday))
     return {enabled:true,day,results:[] as Outcome[],status:'not_scheduled'}
   const results:Outcome[]=[]
