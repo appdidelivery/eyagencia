@@ -1015,3 +1015,116 @@ export async function runOneTimeSocialPilot() {
     return {ok:false,status:'blocked',error:message}
   }
 }
+
+
+// Review the final approved art, not only its underlying photo. Human approval
+// remains mandatory; the automated score is an additional editorial check.
+async function reviewConsumerArtwork(jpeg:string,brand:string){
+  const key=process.env.AI_GATEWAY_API_KEY||process.env.VERCEL_OIDC_TOKEN
+  if(!key)throw Error('creative_review_unavailable')
+  const media=await fetch(jpeg,{redirect:'error',cache:'no-store',signal:AbortSignal.timeout(12000)})
+  if(!media.ok||!/^image\/jpeg(?:;|$)/i.test(media.headers.get('content-type')||''))throw Error('invalid_media')
+  const reader=media.body?.getReader()
+  if(!reader)throw Error('invalid_media')
+  const chunks:Uint8Array[]=[];let size=0
+  try{for(;;){const {done,value}=await reader.read();if(done)break;size+=value.length;if(size>5*1024*1024)throw Error('media_too_large');chunks.push(value)}}finally{await reader.cancel().catch(()=>{})}
+  const data=Buffer.concat(chunks).toString('base64')
+  const response=await fetch('https://ai-gateway.vercel.sh/v1/chat/completions',{
+    method:'POST',headers:{Authorization:'Bearer '+key,'Content-Type':'application/json'},
+    cache:'no-store',signal:AbortSignal.timeout(30000),
+    body:JSON.stringify({model:'google/gemini-3.1-flash-lite',messages:[{role:'user',content:[
+      {type:'text',text:'Revise a arte final para '+brand+'. Nota mínima 70/100. Avalie fotografia convincente, título forte, descrição curta visível, CTA destacado, identidade, contraste e legibilidade em celular. Para Porção de Fé: público 45+, linguagem acolhedora e CTA de compartilhar/refletir sem promessas divinas ou culpa. Para Curtindo Brasil: desejo de viajar, CTA de salvar/compartilhar/planejar sem oferta ou preço inventado. Marque critical=true somente se texto ilegível, CTA ou descrição ausente, informação enganosa ou imagem incompatível. Não reprove por mero gosto estético. Retorne JSON {score:number,critical:boolean}.'},
+      {type:'image_url',image_url:{url:'data:image/jpeg;base64,'+data}}]}],response_format:{type:'json_object'},max_completion_tokens:180})
+  })
+  if(!response.ok)throw Error('creative_review_unavailable')
+  const verdict=JSON.parse((await response.json())?.choices?.[0]?.message?.content||'{}')
+  return Number.isFinite(verdict.score)&&verdict.score>=70&&verdict.score<=100&&verdict.critical===false
+}
+
+/** Approved, dated single-image queue for the two independent consumer brands. */
+export async function runConsumerSocialPublishing(now = new Date()) {
+  if (process.env.VERCEL_ENV !== 'production' ||
+      process.env.SOCIAL_AGENT_ENABLED !== 'true' ||
+      process.env.SOCIAL_AGENT_AUTOPUBLISH_ENABLED !== 'true' ||
+      !process.env.SANITY_API_WRITE_TOKEN) return {enabled:false, results:[] as Result[]}
+  const {day} = brazilDay(now)
+  const hour = Number(new Intl.DateTimeFormat('en-GB', {
+    timeZone: TIMEZONE, hour: '2-digit', hourCycle: 'h23',
+  }).format(now))
+  const plans = [
+    {slug:'porcao-de-fe',name:'Porção de Fé',hours:[7]},
+    {slug:'curtindo-brasil',name:'Curtindo Brasil',hours:[8,19]},
+  ]
+  const results: Result[] = []
+  for (const plan of plans) {
+    if (!plan.hours.includes(hour)) continue
+    const suffix = secretSuffix(plan.slug)
+    if (process.env['SOCIAL_QUEUE_ENABLED_' + suffix] !== 'true') {
+      results.push({brand:plan.name,status:'disabled'}); continue
+    }
+    const pageId=process.env['SOCIAL_META_PAGE_ID_' + suffix]
+    const igId=process.env['SOCIAL_META_INSTAGRAM_ID_' + suffix]
+    const token=process.env['SOCIAL_META_PAGE_TOKEN_' + suffix] || process.env.SOCIAL_META_PAGE_TOKEN_EYAGENCIA
+    const handle=process.env['SOCIAL_META_INSTAGRAM_USERNAME_' + suffix]
+    if (!pageId || !igId || !token || !handle || !/^\d+$/.test(pageId) || !/^\d+$/.test(igId)) {
+      results.push({brand:plan.name,status:'credentials-missing'}); continue
+    }
+    const slot = String(hour).padStart(2,'0')
+    const id = 'consumer-social-' + plan.slug + '-' + day + '-' + slot
+    const queueId = 'consumer-queue-' + plan.slug + '-' + day + '-' + slot
+    try {
+      const item = await writeClient.fetch<{caption?:string; imageUrl?:string; approved?:boolean} | null>(
+        '*[_id == $id && _type == "consumerSocialQueue" && approved == true][0]{caption,imageUrl,approved}', {id:queueId})
+      if (!item?.approved || !item.caption?.trim() || !item.imageUrl) {
+        results.push({brand:plan.name,status:'approved-asset-missing'}); continue
+      }
+      const media = new URL(item.imageUrl)
+      if (media.protocol !== 'https:' || media.hostname !== 'cdn.sanity.io' ||
+          !media.pathname.startsWith('/images/')) throw new Error('invalid-media')
+      // Preserve the original composition, including 4:5 devotional artwork.
+      media.search = ''
+      media.searchParams.set('fm','jpg')
+      media.searchParams.set('w','1080')
+      const jpeg=media.toString()
+      if (await writeClient.fetch<boolean>('defined(*[_id == $id][0]._id)',{id})) {
+        results.push({brand:plan.name,status:'already-processed'}); continue
+      }
+      // Confirm the actual Page/IG pairing and username before submitting anything.
+      const res=await fetch(GRAPH_URL+'/'+pageId+'?fields=id,instagram_business_account{id,username}',{
+        headers:{Authorization:'Bearer '+token},cache:'no-store',signal:AbortSignal.timeout(15000)})
+      const account=await res.json().catch(()=>({}))
+      if (!res.ok || account.id!==pageId || account.instagram_business_account?.id!==igId ||
+          String(account.instagram_business_account?.username || '').toLowerCase()!==handle.replace(/^@/,'').toLowerCase()) {
+        results.push({brand:plan.name,status:'meta-identity-unverified'}); continue
+      }
+      const fbToken=await facebookPageToken(pageId,token)
+      if(!await reviewConsumerArtwork(jpeg,plan.name)){
+        results.push({brand:plan.name,status:'creative_review_below_70_or_critical'}); continue
+      }
+      try {
+        await writeClient.create({_id:id,_type:'socialPublication',brandName:plan.name,day,
+          topic:'Conteúdo aprovado '+slot+'h',caption:item.caption,imageUrl:jpeg,
+          status:'publishing',attempts:1,createdAt:new Date().toISOString(),
+          publishStartedAt:new Date().toISOString()})
+      } catch {results.push({brand:plan.name,status:'already-reserved-or-storage-error'}); continue}
+      // Never replay a slot after reservation: ambiguous Meta responses require review.
+      const errors:string[]=[]
+      let instagramPostId:string|null=null
+      let facebookPostId:string|null=null
+      try {
+        instagramPostId=await publishInstagram(igId,token,jpeg,item.caption)
+        await writeClient.patch(id).set({instagramPostId}).commit()
+      } catch {errors.push('Instagram: conferir publicação e registros antes de repetir')}
+      try {
+        facebookPostId=await metaPost(pageId+'/photos',fbToken,{url:jpeg,message:item.caption})
+        await writeClient.patch(id).set({facebookPostId}).commit()
+      } catch {errors.push('Facebook: conferir publicação e registros antes de repetir')}
+      const status=errors.length ? (instagramPostId || facebookPostId ? 'partial' : 'failed') : 'published'
+      await writeClient.patch(id).set({status,errors,finishedAt:new Date().toISOString()}).commit()
+      results.push({brand:plan.name,status})
+    } catch {
+      results.push({brand:plan.name,status:'blocked',detail:'Conferir mídia, autorização Meta e armazenamento; sem repetição automática.'})
+    }
+  }
+  return {enabled:true,day,results}
+}
