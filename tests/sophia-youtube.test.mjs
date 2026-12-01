@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {newAuthorization,validateState,seal,unseal,verifyChannel,uploadPilot,YT_SCOPES,PILOT_CHANNEL,EYAGENCIA_CHANNEL,REDIRECT_URI} from '../scripts/sophia-youtube.mjs'
+import {newAuthorization,validateState,seal,unseal,verifyChannel,uploadPilot,YT_SCOPES,PILOT_CHANNEL,EYAGENCIA_CHANNEL,VELO_CHANNEL,REDIRECT_URI} from '../scripts/sophia-youtube.mjs'
 const settings={clientId:'test',clientSecret:'secret',key:'ab'.repeat(32)}
 test('OAuth includes offline consent and PKCE; state is checked',()=>{
  const a=newAuthorization(settings),u=new URL(a.url)
@@ -48,4 +48,14 @@ test('EYAGENCIA OAuth binds brand to encrypted state and rejects the Porcao chan
  const result=await verifyChannel('fake',mock(EYAGENCIA_CHANNEL),EYAGENCIA_CHANNEL)
  assert.equal(result.id,EYAGENCIA_CHANNEL)
  await assert.rejects(verifyChannel('fake',mock(EYAGENCIA_CHANNEL)),/wrong-channel/)
+})
+
+test('Velo OAuth is bound to its own channel and refuses other brands',async()=>{
+ const a=newAuthorization(settings,'velo-delivery'),u=new URL(a.url)
+ assert.equal(unseal(a.cookie,settings.key).brand,'velo-delivery')
+ assert.ok(validateState(a.cookie,u.searchParams.get('state'),settings.key))
+ const mock=id=>async()=>new Response(JSON.stringify({items:[{id}]}))
+ assert.equal((await verifyChannel('fake',mock(VELO_CHANNEL),VELO_CHANNEL)).id,VELO_CHANNEL)
+ await assert.rejects(verifyChannel('fake',mock(EYAGENCIA_CHANNEL),VELO_CHANNEL),/wrong-channel/)
+ await assert.rejects(verifyChannel('fake',mock(PILOT_CHANNEL),VELO_CHANNEL),/wrong-channel/)
 })
