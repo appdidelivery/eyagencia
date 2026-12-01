@@ -1017,6 +1017,30 @@ export async function runOneTimeSocialPilot() {
 }
 
 
+// Review the final approved art, not only its underlying photo. Human approval
+// remains mandatory; the automated score is an additional editorial check.
+async function reviewConsumerArtwork(jpeg:string,brand:string){
+  const key=process.env.AI_GATEWAY_API_KEY||process.env.VERCEL_OIDC_TOKEN
+  if(!key)throw Error('creative_review_unavailable')
+  const media=await fetch(jpeg,{redirect:'error',cache:'no-store',signal:AbortSignal.timeout(12000)})
+  if(!media.ok||!/^image\/jpeg(?:;|$)/i.test(media.headers.get('content-type')||''))throw Error('invalid_media')
+  const reader=media.body?.getReader()
+  if(!reader)throw Error('invalid_media')
+  const chunks:Uint8Array[]=[];let size=0
+  try{for(;;){const {done,value}=await reader.read();if(done)break;size+=value.length;if(size>5*1024*1024)throw Error('media_too_large');chunks.push(value)}}finally{await reader.cancel().catch(()=>{})}
+  const data=Buffer.concat(chunks).toString('base64')
+  const response=await fetch('https://ai-gateway.vercel.sh/v1/chat/completions',{
+    method:'POST',headers:{Authorization:'Bearer '+key,'Content-Type':'application/json'},
+    cache:'no-store',signal:AbortSignal.timeout(30000),
+    body:JSON.stringify({model:'google/gemini-3.1-flash-lite',messages:[{role:'user',content:[
+      {type:'text',text:'Revise a arte final para '+brand+'. Nota mínima 70/100. Avalie fotografia convincente, título forte, descrição curta visível, CTA destacado, identidade, contraste e legibilidade em celular. Para Porção de Fé: público 45+, linguagem acolhedora e CTA de compartilhar/refletir sem promessas divinas ou culpa. Para Curtindo Brasil: desejo de viajar, CTA de salvar/compartilhar/planejar sem oferta ou preço inventado. Marque critical=true somente se texto ilegível, CTA ou descrição ausente, informação enganosa ou imagem incompatível. Não reprove por mero gosto estético. Retorne JSON {score:number,critical:boolean}.'},
+      {type:'image_url',image_url:{url:'data:image/jpeg;base64,'+data}}]}],response_format:{type:'json_object'},max_completion_tokens:180})
+  })
+  if(!response.ok)throw Error('creative_review_unavailable')
+  const verdict=JSON.parse((await response.json())?.choices?.[0]?.message?.content||'{}')
+  return Number.isFinite(verdict.score)&&verdict.score>=70&&verdict.score<=100&&verdict.critical===false
+}
+
 /** Approved, dated single-image queue for the two independent consumer brands. */
 export async function runConsumerSocialPublishing(now = new Date()) {
   if (process.env.VERCEL_ENV !== 'production' ||
@@ -1074,6 +1098,9 @@ export async function runConsumerSocialPublishing(now = new Date()) {
         results.push({brand:plan.name,status:'meta-identity-unverified'}); continue
       }
       const fbToken=await facebookPageToken(pageId,token)
+      if(!await reviewConsumerArtwork(jpeg,plan.name)){
+        results.push({brand:plan.name,status:'creative_review_below_70_or_critical'}); continue
+      }
       try {
         await writeClient.create({_id:id,_type:'socialPublication',brandName:plan.name,day,
           topic:'Conteúdo aprovado '+slot+'h',caption:item.caption,imageUrl:jpeg,
