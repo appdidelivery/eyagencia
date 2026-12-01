@@ -82,7 +82,7 @@ async function createCaption(brand: Brand, topic: string, day: string) {
     '{"caption":"legenda completa, sem markdown","visualConcept":"descrição visual em uma frase","slides":["dica 1","dica 2","dica 3","dica 4","dica 5","dica 6"]}.',
     'Para Velo Delivery, slides deve conter 6 orientações reais, cada uma de 25 a 95 caracteres, específicas do tema, distintas, sem promessas.',
     'Cada dica será um slide do carrossel, então nunca invente recursos, dados, resultados ou depoimentos.',
-    'É obrigatório escrever em português brasileiro, com linguagem natural e CTA discreto.',
+    'É obrigatório escrever em português brasileiro, com linguagem natural, benefício concreto, gancho persuasivo e CTA chamativo e contextual, sem promessas não comprovadas.',
     'NÃO invente preço, promoção, estoque, oferta, dados, porcentagem, depoimento, legislação, resultado ou característica de produto.',
     'Somente fatos fornecidos como verificados podem ser afirmados especificamente.',
     'Não invente URLs. Não repita frases genéricas e não use termos como garantia de sucesso.',
