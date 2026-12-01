@@ -2,6 +2,7 @@ import {writeClient} from '../../../sanity/lib/writeClient'
 import {runScheduledSophiaReel} from './sophiaReels'
 import {makeBrandSocialSvg, makeBrandMotivationSvg, supportedBrandSlug} from '../../../scripts/brand-social-visual.mjs'
 import {renderBrandArt} from '../../../scripts/render-brand-art.mjs'
+import {buildVeloBlogFrames,makeVeloBlogSvg} from '../../../scripts/velo-blog-editorial.mjs'
 import {visualBriefForBrand} from '../../../scripts/premium-social-scene.mjs'
 import {generateEditorialPhoto} from '../../../scripts/creative-studio.mjs'
 
@@ -790,52 +791,20 @@ async function veloBlogCandidates():Promise<VeloBlogSource[]> {
 }
 async function renderVeloBlogCarousel(post:VeloBlogSource,day:string) {
   if(!post.title||!post.sections||!post.excerpt)throw new Error('Velo: blog content incomplete')
-  const sections=post.sections.slice(0,4)
-  const slides=[
-    post.title,
-    'Por que esse assunto importa? '+post.excerpt,
-    ...sections.map(item=>String(item.title)+': '+String(item.text)),
-    ...(sections.length===3?['Na prática: '+String(sections[0]?.text||post.excerpt)]:[]),
-    'Em resumo: '+post.excerpt,
-    'Leia o artigo completo no blog da Velo Delivery.',
-  ]
-  if(slides.length!==8)throw new Error('Velo: blog carousel incomplete')
+  const frames=buildVeloBlogFrames(post)
+  if(process.env.SOCIAL_AGENT_IMAGES_ENABLED!=='true')throw Error('Velo: approved photographic cover required')
+  // Generate exactly one photo for the whole carousel.
+  const shot=await generateEditorialPhoto({
+    brandSlug:'velo-delivery',topic:post.title,
+    concept:'Fotografia editorial de impacto sobre o tema do artigo, restaurante real, sujeito no terço direito, espaço negativo à esquerda, sem textos ou logotipos',
+    date:day+'-blog-cover',mode:'social',
+  })
   const images:string[]=[],assetIds:string[]=[]
-  // Two distinct photographic scenes instead of a repeated vector-only template.
-  const photos=new Map<number,Buffer>()
-  if(process.env.SOCIAL_AGENT_IMAGES_ENABLED==='true'){
-    for(const index of [0,4]){
-      try{
-        const shot=await generateEditorialPhoto({
-          brandSlug:'velo-delivery',
-          topic:index===0?post.title:String(slides[index]).slice(0,160),
-          concept:'Cena distinta de operacao de restaurante real, luz cinematografica, composicao premium',
-          date:day+'-blog-'+index,mode:'social',
-        })
-        photos.set(index,shot.buffer)
-      }catch(error){
-        console.warn('[social-studio] Velo blog photo unavailable',index,
-          error instanceof Error?error.message.slice(0,105):'unknown')
-        // Never submit a new carousel with an unreviewed illustrated cover.
-        if(index===0)throw error
-        // Interior photographic details can be omitted when cover passes QA.
-      }
-    }
-  }
-  for(const [i,title] of slides.entries()){
-    const divider=i===0?-1:title.indexOf(': ')
-    const heading=divider>0?title.slice(0,divider):title
-    const detail=divider>0?title.slice(divider+2):''
-    const image=makeBrandSocialSvg({
-      slug:'velo-delivery',topic:heading.slice(0,120),
-      subtitle:detail.slice(0,150),cover:i===0,
-      concept:'Conteúdo do blog Velo Delivery: '+(post.title||''),
-      date:day+'-blog-'+(i+1),photographic:photos.has(i),
-    })
-    const png=await renderBrandArt(image,photos.has(i)?{backgroundBuffer:photos.get(i)}:{})
+  for(const [i,frame] of frames.entries()){
+    const svg=makeVeloBlogSvg(frame,i,{photo:i===0})
+    const png=await renderBrandArt(svg,i===0?{backgroundBuffer:shot.buffer}:{})
     const asset=await writeClient.assets.upload('image',png,{
-      filename:'velo-blog-carousel-'+day+'-'+(i+1)+'.png',
-      contentType:'image/png',
+      filename:'velo-editorial-carousel-'+day+'-'+(i+1)+'.png',contentType:'image/png',
     })
     assetIds.push(asset._id)
     images.push(publicJpeg(asset.url))
