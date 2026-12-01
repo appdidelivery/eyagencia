@@ -9,20 +9,29 @@ const MAX_HTML=512*1024;
 const bbox="-27.80,-48.80,-27.35,-48.35";
 export async function discover(brand:Brand){
  const selector=brand==="VELO"?'["amenity"~"^(restaurant|fast_food|cafe)$"]':'["shop"~"^(clothes|furniture|beauty|hairdresser|bakery|gift|optician|florist|sports)$"]';
- const query='[out:json][timeout:12];nwr'+selector+'["name"][~"^(website|contact:website)$"~"^https://"]('+bbox+');out tags 80;';
- // A second independent instance is used only for availability failures, not
- // to bypass a rate limit. Both expose the same attributed OSM data.
- const endpoints=["https://overpass.private.coffee/api/interpreter","https://overpass-api.de/api/interpreter"];
+ // Use explicit indexed tag keys rather than a regex over every tag key.
+ const query='[out:json][timeout:20];(nwr'+selector+'["name"]["website"~"^https://"]('+bbox+');nwr'+selector+'["name"]["contact:website"~"^https://"]('+bbox+'););out tags 80;';
+ const endpoints=["https://overpass.private.coffee/api/interpreter","https://overpass-api.de/api/interpreter","https://maps.mail.ru/osm/tools/overpass/api/interpreter"];
  for(const endpoint of endpoints){
+  const provider=new URL(endpoint).hostname;
   try{
-   const res=await fetch(endpoint+"?"+new URLSearchParams({data:query}),{headers:{"User-Agent":USER_AGENT},redirect:"error",cache:"no-store",signal:AbortSignal.timeout(18000)});
+   const res=await fetch(endpoint+"?"+new URLSearchParams({data:query}),{headers:{"User-Agent":USER_AGENT,Accept:"application/json"},redirect:"error",cache:"no-store",signal:AbortSignal.timeout(30000)});
    if(res.status===429)throw Error("discovery_rate_limited");
-   if(!res.ok){if(res.status>=500)continue;throw Error("discovery_request_rejected");}
+   if(!res.ok){
+    console.warn("[prospect-discovery]",{brand,provider,status:res.status});
+    if(res.status>=500)continue;
+    throw Error("discovery_request_rejected");
+   }
    const raw=await res.text();if(raw.length>2_000_000)throw Error("discovery_size");
    const data=JSON.parse(raw);
-   if(!Array.isArray(data?.elements)||data?.remark)continue;
-   return candidatesFromOsm(data,brand);
-  }catch(e){if(e instanceof Error&&["discovery_rate_limited","discovery_size","discovery_request_rejected"].includes(e.message))throw e;}
+   if(!Array.isArray(data?.elements)||data?.remark){console.warn("[prospect-discovery]",{brand,provider,reason:"incomplete_response"});continue;}
+   const candidates=candidatesFromOsm(data,brand);
+   console.info("[prospect-discovery]",{brand,provider,count:candidates.length});
+   return candidates;
+  }catch(e){
+   if(e instanceof Error&&["discovery_rate_limited","discovery_size","discovery_request_rejected"].includes(e.message))throw e;
+   console.warn("[prospect-discovery]",{brand,provider,reason:e instanceof Error?e.name:"unknown"});
+  }
  }
  throw Error("discovery_unavailable");
 }
