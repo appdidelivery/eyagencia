@@ -83,11 +83,14 @@ export function makeBrandSocialSvg({slug,topic,concept='',date='',cover=false,su
   const semantic=subject(title+' '+clean(concept,150))
   const seed=hash(title+'|'+date)
   const variant=seed%4
-  const titleLines=lines(title,brand.kind==='velo'?19:20,subtitle?4:5)
-  const bodyLines=subtitle?lines(subtitle,35,3):[]
+  const titleLines=lines(title,brand.kind==='velo'?19:20,4)
+  const description=subtitle|| (brand.kind==='velo'?'Descubra ações práticas para melhorar seu delivery.':'Descubra ações práticas para evoluir seu negócio.')
+  const bodyLines=lines(description,32,3)
+  const ctas={menu:'MELHORE SEU CARDÁPIO',box:'EVITE FALHAS AGORA',chat:'MELHORE SEU ATENDIMENTO',loop:'INCENTIVE A RECOMPRA',bag:'EVOLUA SUA OPERAÇÃO',shield:'PROTEJA SEUS DADOS',search:'MELHORE SUA PRESENÇA',chart:'DESCUBRA COMO EVOLUIR',spark:'APLIQUE HOJE'}
+  const cta=ctas[semantic.motif]||'DESCUBRA AGORA'
   const titleHeight=titleLines.length>=5?73:80
   const titleSize=titleLines.length>=5?64:74
-  const textY=subtitle?345:subtitle?345:330
+  const textY=330
   const ink=titleLines.map((line,i)=>{
     const color=i===titleLines.length-1?brand.accent:'#f8fbff'
     const scaled=Math.min(titleSize,Math.floor(628/Math.max(1,line.length*.63)))
@@ -121,11 +124,13 @@ export function makeBrandSocialSvg({slug,topic,concept='',date='',cover=false,su
     '<text x="107" y="226" font-family="Noto Sans" font-weight="700" font-size="'+minLabel+'" fill="'+brand.bg+'">'+escapeXml(semantic.tag)+'</text>'+
     '<path d="M86 277 H641" stroke="'+brand.soft+'" stroke-width="7" stroke-linecap="round"/>'+
     ink+supporting+
+    '<rect x="88" y="862" width="620" height="68" rx="17" fill="'+brand.accent+'"/>'+
+    '<text x="112" y="906" font-family="Noto Sans" font-size="30" font-weight="700" fill="'+brand.bg+'">'+escapeXml(cta)+' →</text>'+
     '<path d="M88 960 H990" stroke="'+brand.accent+'" stroke-width="6" opacity=".88"/>'+
     '<text x="89" y="1019" fill="#f5faff" font-size="29" font-family="Noto Sans" font-weight="700">'+
     escapeXml(brand.website)+'</text>'+
     '<text x="990" y="1018" text-anchor="end" fill="'+brand.soft+'" font-size="24" font-family="Noto Sans">'+
-    escapeXml(cover?'CONTEÚDO PARA GESTORES':'PRÓXIMO PASSO →')+'</text>'+
+    escapeXml(cover?'CONTEÚDO PARA GESTORES':'VEJA O PRÓXIMO PASSO')+'</text>'+
     '</svg>'
 }
 
