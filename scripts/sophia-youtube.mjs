@@ -1,6 +1,7 @@
 import {createCipheriv,createDecipheriv,createHash,randomBytes,timingSafeEqual} from 'node:crypto'
 export const YT_SCOPES=['https://www.googleapis.com/auth/youtube.readonly','https://www.googleapis.com/auth/youtube.upload']
 export const PILOT_CHANNEL='UCsweScdfz8xYj9wuzJ6ieVg'
+export const EYAGENCIA_CHANNEL='UCXuBE9RP3H6UU1SGZ1114IA'
 export const OAUTH_ORIGIN='https://eyagencia-git-feat-sophia-podcast-gemini-tts-velo-delivery.vercel.app'
 export const REDIRECT_URI=OAUTH_ORIGIN+'/api/sophia/youtube/callback'
 export function oauthSettings(env=process.env){
@@ -20,11 +21,12 @@ export function unseal(value,key){
  const d=createDecipheriv('aes-256-gcm',Buffer.from(key,'hex'),iv);d.setAuthTag(tag)
  return JSON.parse(Buffer.concat([d.update(data),d.final()]).toString('utf8'))
 }
-export function newAuthorization(settings){
+export function newAuthorization(settings,brand='porcao-de-fe'){
+ if(!['porcao-de-fe','eyagencia'].includes(brand))throw Error('unknown-brand')
  const state=randomBytes(32).toString('base64url'),verifier=randomBytes(48).toString('base64url')
  const url=new URL('https://accounts.google.com/o/oauth2/v2/auth')
  url.search=new URLSearchParams({client_id:settings.clientId,redirect_uri:REDIRECT_URI,response_type:'code',scope:YT_SCOPES.join(' '),access_type:'offline',prompt:'consent select_account',state,code_challenge:createHash('sha256').update(verifier).digest('base64url'),code_challenge_method:'S256'}).toString()
- return {url:url.toString(),cookie:seal({state,verifier,expires:Date.now()+600000},settings.key)}
+ return {url:url.toString(),cookie:seal({state,verifier,brand,expires:Date.now()+600000},settings.key)}
 }
 export function validateState(cookie,state,key){
  const payload=unseal(cookie,key)
@@ -47,11 +49,12 @@ export async function exchange(settings,code,verifier,fetcher=fetch){
 export async function refresh(settings,refreshToken,fetcher=fetch){
  return tokenRequest(settings,{grant_type:'refresh_token',refresh_token:refreshToken},fetcher)
 }
-export async function verifyChannel(accessToken,fetcher=fetch){
+export async function verifyChannel(accessToken,fetcher=fetch,expectedChannel=PILOT_CHANNEL){
+ if(![PILOT_CHANNEL,EYAGENCIA_CHANNEL].includes(expectedChannel))throw Error('unknown-channel')
  const r=await fetcher('https://www.googleapis.com/youtube/v3/channels?part=id,snippet&mine=true',{headers:{Authorization:'Bearer '+accessToken},redirect:'error',cache:'no-store',signal:AbortSignal.timeout(15000)})
  if(!r.ok)throw Error('channel-read-failed')
  const j=await r.json();const items=j.items||[]
- if(items.length!==1||items[0].id!==PILOT_CHANNEL)throw Error('wrong-channel')
+ if(items.length!==1||items[0].id!==expectedChannel)throw Error('wrong-channel')
  return {id:items[0].id,title:String(items[0].snippet?.title||'Porção de Fé')}
 }
 export async function uploadPilot({accessToken,media,permit=false,fetcher=fetch}){
