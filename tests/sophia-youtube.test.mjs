@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {newAuthorization,validateState,seal,unseal,verifyChannel,uploadPilot,YT_SCOPES,PILOT_CHANNEL,REDIRECT_URI} from '../scripts/sophia-youtube.mjs'
+import {newAuthorization,validateState,seal,unseal,verifyChannel,uploadPilot,YT_SCOPES,PILOT_CHANNEL,EYAGENCIA_CHANNEL,REDIRECT_URI} from '../scripts/sophia-youtube.mjs'
 const settings={clientId:'test',clientSecret:'secret',key:'ab'.repeat(32)}
 test('OAuth includes offline consent and PKCE; state is checked',()=>{
  const a=newAuthorization(settings),u=new URL(a.url)
@@ -36,4 +36,16 @@ test('resumable upload checks destination and requests public visibility',async(
  assert.equal(result.privacyStatus,'public');assert.equal(calls.length,3)
  assert.equal(JSON.parse(calls[1].opts.body).status.privacyStatus,'public')
  assert.equal(calls[2].opts.method,'PUT')
+})
+
+test('EYAGENCIA OAuth binds brand to encrypted state and rejects the Porcao channel',async()=>{
+ const a=newAuthorization(settings,'eyagencia'),u=new URL(a.url)
+ assert.equal(unseal(a.cookie,settings.key).brand,'eyagencia')
+ assert.ok(validateState(a.cookie,u.searchParams.get('state'),settings.key))
+ assert.throws(()=>newAuthorization(settings,'unknown'),/unknown-brand/)
+ const mock=id=>async()=>new Response(JSON.stringify({items:[{id}]}))
+ await assert.rejects(verifyChannel('fake',mock(PILOT_CHANNEL),EYAGENCIA_CHANNEL),/wrong-channel/)
+ const result=await verifyChannel('fake',mock(EYAGENCIA_CHANNEL),EYAGENCIA_CHANNEL)
+ assert.equal(result.id,EYAGENCIA_CHANNEL)
+ await assert.rejects(verifyChannel('fake',mock(EYAGENCIA_CHANNEL)),/wrong-channel/)
 })
