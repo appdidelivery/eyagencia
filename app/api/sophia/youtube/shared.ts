@@ -10,7 +10,7 @@ export const PILOT_HASH='62e4025b3cea0390c7caddc3ace24a1e27b4d9c58dd4171d528d602
 export const root=OAUTH_ORIGIN+'/api/sophia/youtube'
 export const cookieOptions={httpOnly:true,secure:true,sameSite:'lax' as const,path:'/api/sophia/youtube',maxAge:600}
 export function page(body:string,status=200){
- return new NextResponse('<!doctype html><html lang="pt-BR"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Sophia | YouTube</title><body style="font:18px system-ui;max-width:680px;margin:40px auto;padding:24px;color:#18332b"><h1>Sophia · Porção de Fé</h1>'+body+'</body></html>',{status,headers:{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store','Referrer-Policy':'no-referrer','X-Content-Type-Options':'nosniff','Content-Security-Policy':"default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'"}})
+ return new NextResponse('<!doctype html><html lang="pt-BR"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Sophia | YouTube</title><body style="font:18px system-ui;max-width:680px;margin:40px auto;padding:24px;color:#18332b"><h1>Sophia · Porção de Fé</h1>'+body+'</body></html>',{status,headers:{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store','Referrer-Policy':'same-origin','X-Content-Type-Options':'nosniff','Content-Security-Policy':"default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'"}})
 }
 export function session(request:NextRequest){
  const settings=oauthSettings()
