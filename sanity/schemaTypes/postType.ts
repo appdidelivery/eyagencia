@@ -23,6 +23,12 @@ export const postType = defineType({
       ],
     }),
     defineField({
+      name: 'coverRepairAttemptedAt',
+      title: 'Última tentativa de recuperação da capa',
+      type: 'datetime',
+      readOnly: true,
+    }),
+    defineField({
       name: 'imageStatus',
       title: 'Status da imagem',
       type: 'string',
