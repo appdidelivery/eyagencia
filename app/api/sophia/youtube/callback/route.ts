@@ -1,6 +1,6 @@
 import {NextRequest,NextResponse} from 'next/server'
 import {writeClient} from '../../../../../sanity/lib/writeClient'
-import {oauthSettings,validateState,exchange,verifyChannel,seal,unseal,EYAGENCIA_CHANNEL,VELO_CHANNEL,OAUTH_ORIGIN} from '../../../../../scripts/sophia-youtube.mjs'
+import {oauthSettings,validateState,exchange,verifyChannel,seal,unseal,EYAGENCIA_CHANNEL,VELO_CHANNEL,CURTINDO_CHANNEL,OAUTH_ORIGIN} from '../../../../../scripts/sophia-youtube.mjs'
 import {STATE,SESSION,CONNECTION,root,cookieOptions,page,approvedAsset,publishApproved} from '../shared'
 export const runtime='nodejs'
 export const dynamic='force-dynamic'
@@ -16,17 +16,17 @@ export async function GET(request:NextRequest){
   brand=unseal(request.cookies.get(STATE)?.value||'',settings.key).brand||'porcao-de-fe'
   const code=request.nextUrl.searchParams.get('code')
   if(!code)throw Error('authorization-not-granted')
-  if(!['porcao-de-fe','eyagencia','velo-delivery'].includes(brand))throw Error('invalid-brand')
+  if(!['porcao-de-fe','eyagencia','velo-delivery','curtindo-brasil'].includes(brand))throw Error('invalid-brand')
   stage='token-exchange'
   const t=await exchange(settings,code,verifier)
   stage='channel-verification'
-  if(brand==='eyagencia'||brand==='velo-delivery'){
-   const isVelo=brand==='velo-delivery'
-   const label=isVelo?'Velo Delivery':'EYAGENCIA'
-   const channelId=isVelo?VELO_CHANNEL:EYAGENCIA_CHANNEL
+  if(brand==='eyagencia'||brand==='velo-delivery'||brand==='curtindo-brasil'){
+   const isVelo=brand==='velo-delivery',isCurtindo=brand==='curtindo-brasil'
+   const label=isCurtindo?'Curtindo Brasil':isVelo?'Velo Delivery':'EYAGENCIA'
+   const channelId=isCurtindo?CURTINDO_CHANNEL:isVelo?VELO_CHANNEL:EYAGENCIA_CHANNEL
    const channel=await verifyChannel(t.access_token,fetch,channelId)
    stage='credential-storage'
-   await writeClient.createOrReplace({_id:isVelo?'sophia-youtube-preview-velo-delivery':'sophia-youtube-preview-eyagencia',_type:'sophiaYoutubeConnection',brand,channelId:channel.id,encryptedRefresh:seal({refreshToken:t.refresh_token,channel:channel.id},settings.key),connectedAt:new Date().toISOString()})
+   await writeClient.createOrReplace({_id:isCurtindo?'sophia-youtube-preview-curtindo-brasil':isVelo?'sophia-youtube-preview-velo-delivery':'sophia-youtube-preview-eyagencia',_type:'sophiaYoutubeConnection',brand,channelId:channel.id,encryptedRefresh:seal({refreshToken:t.refresh_token,channel:channel.id},settings.key),connectedAt:new Date().toISOString()})
    return done(page('<p>Canal '+label+' autorizado com sucesso.</p><p>ID do canal: '+channelId+'</p><p>Credencial armazenada separadamente. Nenhum vídeo foi enviado.</p>',200,label))
   }
   const channel=await verifyChannel(t.access_token)
@@ -53,9 +53,9 @@ export async function GET(request:NextRequest){
   const raw=e instanceof Error?e.message:''
   const reason=Object.prototype.hasOwnProperty.call(reasons,raw)?raw:stage==='credential-storage'?'storage-failed':stage==='state-validation'?'invalid-state':'unexpected-error'
   const detail=reasons[reason]||(reason==='storage-failed'?'Não foi possível salvar a credencial no armazenamento seguro.':'Falha inesperada na integração.')
-  console.warn('[sophia-youtube-oauth]',{brand:brand==='velo-delivery'?'velo-delivery':brand==='eyagencia'?'eyagencia':'porcao-de-fe',stage,reason})
-  const isEy=brand==='eyagencia',isVelo=brand==='velo-delivery'
-  const expected=isVelo?'<p>Canal esperado: '+VELO_CHANNEL+'</p>':isEy?'<p>Canal esperado: '+EYAGENCIA_CHANNEL+'</p>':''
-  return done(page('<p>Conexão não confirmada.</p><p>'+detail+'</p><p>Diagnóstico: '+reason+'</p>'+expected+'<p><a href="/api/sophia/youtube/connect'+(isVelo?'?brand=velo-delivery':isEy?'?brand=eyagencia':'')+'">Iniciar autorização novamente</a></p>',400,isVelo?'Velo Delivery':isEy?'EYAGENCIA':'Porção de Fé'))
+  console.warn('[sophia-youtube-oauth]',{brand:brand==='curtindo-brasil'?'curtindo-brasil':brand==='velo-delivery'?'velo-delivery':brand==='eyagencia'?'eyagencia':'porcao-de-fe',stage,reason})
+  const isEy=brand==='eyagencia',isVelo=brand==='velo-delivery',isCurtindo=brand==='curtindo-brasil'
+  const expected=isCurtindo?'<p>Canal esperado: '+CURTINDO_CHANNEL+'</p>':isVelo?'<p>Canal esperado: '+VELO_CHANNEL+'</p>':isEy?'<p>Canal esperado: '+EYAGENCIA_CHANNEL+'</p>':''
+  return done(page('<p>Conexão não confirmada.</p><p>'+detail+'</p><p>Diagnóstico: '+reason+'</p>'+expected+'<p><a href="/api/sophia/youtube/connect'+(isCurtindo?'?brand=curtindo-brasil':isVelo?'?brand=velo-delivery':isEy?'?brand=eyagencia':'')+'">Iniciar autorização novamente</a></p>',400,isCurtindo?'Curtindo Brasil':isVelo?'Velo Delivery':isEy?'EYAGENCIA':'Porção de Fé'))
  }
 }
