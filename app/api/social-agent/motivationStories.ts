@@ -136,10 +136,6 @@ export async function runWeeklyMotivationStories(){
   if(!process.env.SANITY_API_WRITE_TOKEN)
     return {enabled:true,results:[{brand:'eyagencia' as BrandSlug,status:'sanity_missing'}]}
   const {day,weekday}=localDate()
-  if(['Tue','Sun'].includes(weekday)){
-    const result=await publishBrandStory('velo-delivery',day,weekday,true)
-    return {enabled:true,day,results:[result]}
-  }
   if(!['Mon','Fri'].includes(weekday))
     return {enabled:true,day,results:[] as Outcome[],status:'not_scheduled'}
   const results:Outcome[]=[]
@@ -149,4 +145,17 @@ export async function runWeeklyMotivationStories(){
       reason:error instanceof Error?error.message.slice(0,90):'unknown'})}
   }
   return {enabled:true,day,results}
+}
+
+export async function runVeloBlogStories(){
+  if(process.env.VERCEL_ENV!=='production'||
+     process.env.SOCIAL_AGENT_ENABLED!=='true'||
+     process.env.SOCIAL_AGENT_AUTOPUBLISH_ENABLED!=='true')
+    return {enabled:false,results:[] as Outcome[]}
+  if(!process.env.SANITY_API_WRITE_TOKEN)
+    return {enabled:true,results:[{brand:'velo-delivery' as BrandSlug,status:'sanity_missing'}]}
+  const {day,weekday}=localDate()
+  if(!['Tue','Sun'].includes(weekday))
+    return {enabled:true,day,results:[] as Outcome[],status:'not_scheduled'}
+  return {enabled:true,day,results:[await publishBrandStory('velo-delivery',day,weekday,true)]}
 }
