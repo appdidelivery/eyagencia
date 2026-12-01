@@ -3,6 +3,7 @@ export const YT_SCOPES=['https://www.googleapis.com/auth/youtube.readonly','http
 export const PILOT_CHANNEL='UCsweScdfz8xYj9wuzJ6ieVg'
 export const EYAGENCIA_CHANNEL='UCXuBE9RP3H6UU1SGZ1114IA'
 export const VELO_CHANNEL='UC957BHBNBgD0cHyH7UmffsA'
+export const CURTINDO_CHANNEL='UCYBYuTodNFSUCPN2koaY6xw'
 export const OAUTH_ORIGIN='https://eyagencia-git-feat-sophia-podcast-gemini-tts-velo-delivery.vercel.app'
 export const REDIRECT_URI=OAUTH_ORIGIN+'/api/sophia/youtube/callback'
 export function oauthSettings(env=process.env){
@@ -23,7 +24,7 @@ export function unseal(value,key){
  return JSON.parse(Buffer.concat([d.update(data),d.final()]).toString('utf8'))
 }
 export function newAuthorization(settings,brand='porcao-de-fe'){
- if(!['porcao-de-fe','eyagencia','velo-delivery'].includes(brand))throw Error('unknown-brand')
+ if(!['porcao-de-fe','eyagencia','velo-delivery','curtindo-brasil'].includes(brand))throw Error('unknown-brand')
  const state=randomBytes(32).toString('base64url'),verifier=randomBytes(48).toString('base64url')
  const url=new URL('https://accounts.google.com/o/oauth2/v2/auth')
  url.search=new URLSearchParams({client_id:settings.clientId,redirect_uri:REDIRECT_URI,response_type:'code',scope:YT_SCOPES.join(' '),access_type:'offline',prompt:'consent select_account',state,code_challenge:createHash('sha256').update(verifier).digest('base64url'),code_challenge_method:'S256'}).toString()
@@ -52,7 +53,7 @@ export async function refresh(settings,refreshToken,fetcher=fetch){
  return tokenRequest(settings,{grant_type:'refresh_token',refresh_token:refreshToken},fetcher)
 }
 export async function verifyChannel(accessToken,fetcher=fetch,expectedChannel=PILOT_CHANNEL){
- if(![PILOT_CHANNEL,EYAGENCIA_CHANNEL,VELO_CHANNEL].includes(expectedChannel))throw Error('unknown-channel')
+ if(![PILOT_CHANNEL,EYAGENCIA_CHANNEL,VELO_CHANNEL,CURTINDO_CHANNEL].includes(expectedChannel))throw Error('unknown-channel')
  const r=await fetcher('https://www.googleapis.com/youtube/v3/channels?part=id,snippet&mine=true',{headers:{Authorization:'Bearer '+accessToken},redirect:'error',cache:'no-store',signal:AbortSignal.timeout(15000)})
  if(!r.ok)throw Error('channel-read-failed')
  const j=await r.json();const items=j.items||[]
