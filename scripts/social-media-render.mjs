@@ -47,7 +47,7 @@ function visualTheme(name) {
 function titleSvg(lines,x,y,size,color,lineHeight,lastAccent='') {
   return lines.map((line,i)=>`<text x="${x}" y="${y+i*lineHeight}" fill="${lastAccent&&i===lines.length-1?lastAccent:color}" font-size="${size}" font-weight="800" font-family="Arial,DejaVu Sans,sans-serif">${xml(line)}</text>`).join('')
 }
-export function makeSocialSvg(pkg,frame,format,index,count,usePhoto=false) {
+export function makeSocialSvg(pkg,frame,format,index,count,usePhoto=false,layer='full') {
   const story=format==='story',width=1080,height=story?1920:1350
   const theme=visualTheme(pkg.title||'')
   const seed=hash(pkg.sourceSlug||pkg.title||'eyagencia')
@@ -58,7 +58,9 @@ export function makeSocialSvg(pkg,frame,format,index,count,usePhoto=false) {
   const headline=str(frame.title||pkg.title||'Radar de Conteúdo',115)
   const content=str(frame.text||'',180)
   const title=wrap(headline,story?20:21,cover?5:4)
-  const size=title.length>=5?64:title.length>=4?70:cover?84:78
+  const preferredSize=title.length>=5?64:title.length>=4?70:cover?84:78
+  const longest=Math.max(1,...title.map(line=>Array.from(line).length))
+  const size=Math.min(preferredSize,Math.floor(850/(longest*.65)))
   const y0=story?610:420
   const lineHeight=size+24
   const detailStart=y0+title.length*lineHeight+54
@@ -79,6 +81,8 @@ export function makeSocialSvg(pkg,frame,format,index,count,usePhoto=false) {
   const supporting=cta
     ?`<text x="105" y="${Math.min(detailStart,footer-135)}" fill="#f9dfd0" font-size="${story?38:34}" font-family="Arial,sans-serif">Artigo completo no blog da EyAgencia</text>`
     :titleSvg(detail,105,detailStart,detailSize,'#e4f2f0',detailSize+20)
+  const titleMarkup=titleSvg(title,105,y0,size,titleColor,lineHeight,cover?accent:'')
+  if(layer==='headline-mask')return `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}">${titleSvg(title,105,y0,size,'#ffffff',lineHeight)}</svg>`
   const photoOverlay=usePhoto
     ?`<defs><linearGradient id="premiumPhotoTint">
         <stop stop-color="#031e22" stop-opacity=".97"/>
@@ -99,12 +103,18 @@ export function makeSocialSvg(pkg,frame,format,index,count,usePhoto=false) {
       </linearGradient>
     </defs>
     ${photoOverlay}
+    <defs><linearGradient id="headlineScrim" x1="0" y1="0" x2="1" y2="0">
+      <stop stop-color="#061f25" stop-opacity=".93"/>
+      <stop offset=".76" stop-color="#061f25" stop-opacity=".85"/>
+      <stop offset="1" stop-color="#061f25" stop-opacity=".24"/>
+    </linearGradient></defs>
+    <rect x="0" y="${y0-size-24}" width="${width}" height="${title.length*lineHeight+size+24}" fill="url(#headlineScrim)"/>
     <path d="M76 0 V${height}" stroke="${accent}" stroke-width="8" opacity=".72"/>
     <rect x="105" y="${story?332:132}" width="470" height="64" rx="17" fill="${accent}"/>
     <text x="131" y="${story?374:175}" fill="#062b32" font-size="26" font-weight="800" font-family="Arial,sans-serif">${xml(theme.label)}</text>
     <text x="105" y="${story?500:291}" fill="${accent}" font-size="31" font-weight="700" font-family="Arial,sans-serif">EYAGENCIA · INTELIGÊNCIA DIGITAL</text>
     <path d="M104 ${story?528:322} H644" stroke="${theme.accent}" stroke-width="6" stroke-linecap="round"/>
-    ${titleSvg(title,105,y0,size,titleColor,lineHeight,cover?accent:'')}
+    ${layer==='background'?'':titleMarkup}
     ${supporting}
     <path d="M105 ${footer} H965" stroke="${accent}" stroke-width="5" opacity=".8"/>
     <text x="105" y="${footer+59}" fill="#f1fffb" font-size="28" font-weight="700" font-family="Arial,sans-serif">${xml(format==='story'?'STORY':'CARROSSEL')} · ${String(index+1).padStart(2,'0')} / ${String(count).padStart(2,'0')}</text>
@@ -152,19 +162,36 @@ async function approvedBlogPhoto(url) {
     return null
   }
 }
-async function verifySocialVisual(png,kind){
+function luminance(r,g,b){
+  const linear=v=>{const n=v/255;return n<=.04045?n/12.92:((n+.055)/1.055)**2.4}
+  return .2126*linear(r)+.7152*linear(g)+.0722*linear(b)
+}
+export async function verifySocialVisual(png,kind,mask,background){
   const sharp=(await import('sharp')).default
   const expectedHeight=kind==='story'?1920:1350
   const meta=await sharp(png).metadata()
   if(meta.width!==1080||meta.height!==expectedHeight)throw Error('Social visual dimensions failed QA')
-  const {data,info}=await sharp(png).extract({
-    left:110,top:kind==='story'?540:350,width:540,height:kind==='story'?535:570,
-  }).removeAlpha().raw().toBuffer({resolveWithObject:true})
-  let glyphs=0
-  for(let i=0;i<data.length;i+=info.channels) {
-    if(data[i]>220&&data[i+1]>220&&data[i+2]>220)glyphs++
+  // Evaluate opaque glyph interiors on the actual final image, not RGB-white
+  // pixels on a transparent overlay. Accented headlines are valid as well.
+  const [fg,bg,alpha]=await Promise.all([
+    sharp(png).removeAlpha().raw().toBuffer(),
+    sharp(background).removeAlpha().raw().toBuffer(),
+    sharp(mask).ensureAlpha().raw().toBuffer(),
+  ])
+  if(fg.length!==1080*expectedHeight*3||bg.length!==fg.length||
+     alpha.length!==1080*expectedHeight*4)throw Error('Social visual QA buffers invalid')
+  let glyphs=0, readable=0, clipped=0
+  for(let p=0;p<1080*expectedHeight;p++){
+    if(alpha[p*4+3]<230)continue
+    glyphs++
+    const x=p%1080
+    if(x<95||x>975)clipped++
+    const i=p*3
+    const a=luminance(fg[i],fg[i+1],fg[i+2]), b=luminance(bg[i],bg[i+1],bg[i+2])
+    if((Math.max(a,b)+.05)/(Math.min(a,b)+.05)>=4.5)readable++
   }
-  if(glyphs<1000)throw Error('Social visual failed headline contrast/glyph QA')
+  if(glyphs<1000||clipped>0||readable/glyphs<.95)
+    throw Error('Social visual failed headline contrast/glyph QA: '+JSON.stringify({glyphs,clipped,readable}))
 }
 export async function renderPendingSocialMedia({maxPackages=1}={}){
   const cfg=settings()
@@ -224,11 +251,15 @@ export async function renderPendingSocialMedia({maxPackages=1}={}){
           const svg=makeSocialSvg(pkg,frame,kind,index,total,withPhoto)
           const size=kind==='story'?[1080,1920]:[1080,1350]
           const overlay=await sharp(Buffer.from(svg)).resize(size[0],size[1]).png({compressionLevel:8}).toBuffer()
-          await verifySocialVisual(overlay,kind)
-          const png=withPhoto
-            ?await sharp(picture).rotate().resize(size[0],size[1],{fit:'cover',position:'attention'})
-              .composite([{input:overlay,top:0,left:0}]).png({compressionLevel:8}).toBuffer()
-            :overlay
+          // Reuse the exact resized photo for both comparisons.
+          const base=withPhoto?await sharp(picture).rotate().resize(size[0],size[1],{fit:'cover',position:'attention'}).png().toBuffer():null
+          const compose=async layer=>base
+            ?sharp(base).composite([{input:layer,top:0,left:0}]).png({compressionLevel:8}).toBuffer()
+            :layer
+          const png=await compose(overlay)
+          const backgroundLayer=await sharp(Buffer.from(makeSocialSvg(pkg,frame,kind,index,total,withPhoto,'background'))).png().toBuffer()
+          const mask=await sharp(Buffer.from(makeSocialSvg(pkg,frame,kind,index,total,withPhoto,'headline-mask'))).png().toBuffer()
+          await verifySocialVisual(png,kind,mask,await compose(backgroundLayer))
           const name='eyagencia-social-'+String(pkg.sourceSlug||'blog').replace(/[^a-z0-9-]/g,'').slice(0,50)+'-'+kind+'-'+String(index+1)+'.png'
           const asset=await upload(cfg,png,name)
           return {
