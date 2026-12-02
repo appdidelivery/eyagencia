@@ -1,4 +1,5 @@
 import {writeClient} from '../../../sanity/lib/writeClient'
+import {renderBrandArt} from '../../../scripts/render-brand-art.mjs'
 import {generateEditorialPhoto} from '../../../scripts/creative-studio.mjs'
 import {
   NEWS_SOURCES, sourceInstagramHandle, extractNewsLinks, extractNewsDate, articleHeadline,
@@ -231,7 +232,7 @@ export async function renderRadarPhotoCover(brand:BrandKey,source:Source,title:s
   })
   if(!shot.model.startsWith('openai/gpt-image-')||shot.score<70)throw Error('radar_photo_not_approved')
   const hero=await sharp(shot.buffer).rotate().resize(1080,1080,{fit:'cover',position:'centre'}).png().toBuffer()
-  const overlay=await sharp(Buffer.from(radarOverlay(brand,radarCoverHeadline(brand,title),source,0,radarCTA(brand,title)))).png().toBuffer()
+  const overlay=await renderBrandArt(radarOverlay(brand,radarCoverHeadline(brand,title),source,0,radarCTA(brand,title)))
   const png=await sharp(hero).composite([{input:overlay,top:0,left:0}]).png().toBuffer()
   return {png,model:shot.model,score:shot.score,attempts:shot.attempts}
 }
@@ -249,13 +250,11 @@ async function makeSourceCarousel(brand:BrandKey,source:Source,article:Article,d
     'Defina o que acompanhar e registre o resultado na sua operação.',
     'Crédito editorial: '+source.name,
   ]
-  const sharp=(await import('sharp')).default
   const shot=await renderRadarPhotoCover(brand,source,title,day,slot)
   const cta=radarCTA(brand,title)
   const images:string[]=[],assets:string[]=[]
   for(const [index,headline] of slides.entries()){
-    const overlay=await sharp(Buffer.from(radarOverlay(brand,headline,source,index,cta))).png().toBuffer()
-    const png=index===0?shot.png:overlay
+    const png=index===0?shot.png:await renderBrandArt(radarOverlay(brand,headline,source,index,cta))
     const asset=await writeClient.assets.upload('image',png,{
       filename:'radar-photo-v2-'+brand+'-'+day+'-'+slot+'-'+(index+1)+'.png',
       contentType:'image/png',
