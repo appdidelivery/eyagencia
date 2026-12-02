@@ -33,6 +33,7 @@ export async function GET(request:Request){
  const key=process.env.EY_PAGESPEED_API_KEY;if(!key)return json({error:"pagespeed_key_missing"},503);
  const date=new Date().toISOString().slice(0,10);
  const lockPath="ey-crm/prospect-agent/runs/"+date+".json";
+ const startedAt=Date.now();
  let sent=0;
  try{
   const cfg=config(),initial=await snapshot(cfg);
@@ -48,13 +49,25 @@ export async function GET(request:Request){
     const eligible=all.filter(c=>!sameBusiness(initial.all,c));
     discovered=eligible.length;
     const day=Math.floor(Date.now()/86400000);
-    const start=eligible.length?(day*4)%eligible.length:0;
-    const batch=[...eligible.slice(start),...eligible.slice(0,start)].slice(0,4);
-    // At most four official sites checked per brand, one PageSpeed call per brand.
-    const contacts=await Promise.all(batch.map(verifyCandidate));
-    const valid=contacts.filter(c=>c!==null&&outreachRecipient(c.email,c.site)&&!sameBusiness(initial.all,c,c.email));
-    verified=valid.length;
-    const c=valid[0];if(!c)return {brand,discovered,verified,audited,reason:"no_verified_contact",row:null,message:null};
+    const start=eligible.length?(day*12)%eligible.length:0;
+    const batch=[...eligible.slice(start),...eligible.slice(0,start)].slice(0,12);
+    // Check up to twelve official sites in bounded groups; stop as soon as a
+    // qualified contact is found, retaining one PageSpeed call per brand.
+    let checked=0;
+    let c:Awaited<ReturnType<typeof verifyCandidate>>=null;
+    for(let offset=0;offset<batch.length;offset+=4){
+     const group=batch.slice(offset,offset+4);
+     const contacts=await Promise.all(group.map(verifyCandidate));
+     checked+=group.length;
+     const valid=contacts.filter(v=>v!==null&&outreachRecipient(v.email,v.site)&&!sameBusiness(initial.all,v,v.email));
+     verified+=valid.length;
+     c=valid[0]??null;
+     if(c)break;
+     // Leave sufficient time for audit, persistence and SMTP under maxDuration.
+     if(Date.now()-startedAt>135000)break;
+    }
+    console.info("[prospect-verification]",{brand,discovered,checked,verified});
+    if(!c)return {brand,discovered,verified,audited,reason:"no_verified_contact",row:null,message:null};
     audited=1;const audit=await auditCandidate(c,key);
     const row=prospectDraft(c,audit,new Date().toISOString(),randomUUID());
     const approach=row?buildApproach(brand,c.name,audit.findings.slice(0,3)):null;

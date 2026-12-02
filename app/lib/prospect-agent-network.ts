@@ -2,6 +2,7 @@ import {request} from "node:https";
 import {Resolver} from "node:dns/promises";
 import {checkServerIdentity} from "node:tls";
 import {publicSite,interpretAudit,type Brand} from "./prospecting";
+import {outreachRecipient} from "./prospect-outreach-policy";
 import {isPublicIPv4,hostOf,candidatesFromOsm,officialEmails,businessMentioned,type Candidate,type VerifiedCandidate} from "./prospect-agent-model";
 
 const USER_AGENT="EYAGENCIA-ProspectAgent/1.0 (+https://eyagencia.com.br/)";
@@ -69,7 +70,7 @@ function contactLinks(html:string,site:string){
    url.hash="";url.search="";const value=publicSite(url.href);if(value.length<=150&&value!==site)links.add(value);
   }catch{}
  }
- return [...links].slice(0,1);
+ return [...links].slice(0,2);
 }
 export async function verifyCandidate(c:Candidate):Promise<VerifiedCandidate|null>{
  try{
@@ -79,13 +80,13 @@ export async function verifyCandidate(c:Candidate):Promise<VerifiedCandidate|nul
   if(!robotsAllows(robots.body,u.pathname))return null;
   const page=await fetchPage(c.site);
   if(page.status!==200||!businessMentioned(page.body,c.name))return null;
-  const first=officialEmails(page.body,c.site)[0];
+  const first=officialEmails(page.body,c.site).find(email=>outreachRecipient(email,c.site));
   if(first)return {...c,email:first,source:c.site};
   for(const source of contactLinks(page.body,c.site)){
    if(!robotsAllows(robots.body,new URL(source).pathname)||hostOf(source)!==hostOf(c.site))continue;
    const contact=await fetchPage(source);
    if(contact.status!==200)continue;
-   const email=officialEmails(contact.body,c.site)[0];
+   const email=officialEmails(contact.body,c.site).find(email=>outreachRecipient(email,c.site));
    if(email)return {...c,email,source};
   }
  }catch{}
