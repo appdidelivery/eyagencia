@@ -222,6 +222,19 @@ function radarOverlay(brand:BrandKey,headline:string,source:Source,index:number,
     '<text x="82" y="1045" fill="#ffffff" font-family="Noto Sans, sans-serif" font-size="25">'+escapeRadarText(cover||closing?p.site:'Fonte: '+source.name)+'</text>'+
     '<text x="998" y="1045" text-anchor="end" fill="'+p.soft+'" font-family="Noto Sans, sans-serif" font-size="25">'+(cover?'DESLIZE PARA ENTENDER':closing?'SALVE PARA CONSULTAR':String(index+1).padStart(2,'0')+' / 08')+'</text></svg>'
 }
+export async function renderRadarPhotoCover(brand:BrandKey,source:Source,title:string,day:string,slot:string) {
+  const sharp=(await import('sharp')).default
+  const shot=await generateEditorialPhoto({
+    brandSlug:brand,topic:title,
+    concept:'Fotografia editorial premium relacionada ao assunto específico da notícia. Cena realista, sem ilustração, ícones ou texto; foco à direita e espaço escuro à esquerda para headline e CTA.',
+    date:day+'-'+slot+'-radar-cover',mode:'social',
+  })
+  if(!shot.model.startsWith('openai/gpt-image-')||shot.score<70)throw Error('radar_photo_not_approved')
+  const hero=await sharp(shot.buffer).rotate().resize(1080,1080,{fit:'cover',position:'centre'}).png().toBuffer()
+  const overlay=await sharp(Buffer.from(radarOverlay(brand,radarCoverHeadline(brand,title),source,0,radarCTA(brand,title)))).png().toBuffer()
+  const png=await sharp(hero).composite([{input:overlay,top:0,left:0}]).png().toBuffer()
+  return {png,model:shot.model,score:shot.score,attempts:shot.attempts}
+}
 async function makeSourceCarousel(brand:BrandKey,source:Source,article:Article,day:string,slot:string) {
   const title=article.title
   const slides=[
@@ -237,18 +250,12 @@ async function makeSourceCarousel(brand:BrandKey,source:Source,article:Article,d
     'Crédito editorial: '+source.name,
   ]
   const sharp=(await import('sharp')).default
-  const shot=await generateEditorialPhoto({
-    brandSlug:brand,topic:title,
-    concept:'Fotografia editorial premium relacionada ao assunto específico da notícia. Cena realista, sem ilustração, ícones ou texto; foco à direita e espaço escuro à esquerda para headline e CTA.',
-    date:day+'-'+slot+'-radar-cover',mode:'social',
-  })
-  if(!shot.model.startsWith('openai/gpt-image-')||shot.score<70)throw Error('radar_photo_not_approved')
-  const hero=await sharp(shot.buffer).rotate().resize(1080,1080,{fit:'cover',position:'centre'}).png().toBuffer()
+  const shot=await renderRadarPhotoCover(brand,source,title,day,slot)
   const cta=radarCTA(brand,title)
   const images:string[]=[],assets:string[]=[]
   for(const [index,headline] of slides.entries()){
     const overlay=await sharp(Buffer.from(radarOverlay(brand,headline,source,index,cta))).png().toBuffer()
-    const png=index===0?await sharp(hero).composite([{input:overlay,top:0,left:0}]).png().toBuffer():overlay
+    const png=index===0?shot.png:overlay
     const asset=await writeClient.assets.upload('image',png,{
       filename:'radar-photo-v2-'+brand+'-'+day+'-'+slot+'-'+(index+1)+'.png',
       contentType:'image/png',
