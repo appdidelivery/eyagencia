@@ -12,6 +12,7 @@ export async function GET(request:NextRequest){
   const source={name:'Exemplo editorial',host:'example.com',listUrl:'https://example.com',articlePrefix:'/'}
   try{
     const shot=await renderRadarPhotoCover(brand,source,title,'2026-12-02','qa')
+    if(request.nextUrl.searchParams.get('format')==='image')return new NextResponse(new Uint8Array(shot.png),{headers:{'Content-Type':'image/png','Cache-Control':'private, max-age=3600'}})
     const sharp=(await import('sharp')).default
     const preview=await sharp(shot.png).resize(480,480).jpeg({quality:70}).toBuffer()
     return NextResponse.json({ok:true,brand,model:shot.model,score:shot.score,attempts:shot.attempts,dimensions:'1080x1080',publishes:false,preview:preview.toString('base64')},{headers:{'Cache-Control':'no-store'}})
