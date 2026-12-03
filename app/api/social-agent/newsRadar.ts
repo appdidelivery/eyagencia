@@ -313,13 +313,26 @@ export async function runIndustryNewsRadar() {
     const keys=credentials(brand)
     if(!keys){results.push({brand,status:'credentials_missing'});continue}
     const id='social-news-'+brand+'-'+today+'-'+slot
-    const exists=await writeClient.fetch<{status?:string}|null>(
-      '*[_id==$id][0]{status}',{id},
+    const exists=await writeClient.fetch<{_rev:string;status?:string;attempts?:number;sourceName?:string;sourceUrl?:string;sourceTitle?:string;sourcePublishedAt?:string;imageUrl?:string;instagramPostId?:string;facebookPostId?:string;publishStartedAt?:string}|null>(
+      '*[_id==$id][0]{_rev,status,attempts,sourceName,sourceUrl,sourceTitle,sourcePublishedAt,imageUrl,instagramPostId,facebookPostId,publishStartedAt}',{id},
     )
-    if(exists){results.push({brand,status:'already_processed'});continue}
+    const retry=Boolean(exists && exists.status==='generation_failed' && Number(exists.attempts||1)<2 &&
+      !exists.publishStartedAt && !exists.imageUrl && !exists.instagramPostId && !exists.facebookPostId)
+    if(exists&&!retry){results.push({brand,status:'already_processed'});continue}
     let article:Article|null=null
+    if(retry&&exists){
+      const original=allowedSources(brand).find(x=>x.name===exists.sourceName)
+      if(original&&exists.sourceUrl&&exists.sourceTitle&&exists.sourcePublishedAt){
+        const address=new URL(exists.sourceUrl)
+        if(address.protocol==='https:'&&address.hostname===original.host){
+          source=original
+          article={url:exists.sourceUrl,title:exists.sourceTitle,publishedAt:exists.sourcePublishedAt,score:rankHeadline(exists.sourceTitle,brand)}
+        }
+      }
+      if(!article){results.push({brand,status:'retry_source_invalid'});continue}
+    }
     const failures:string[]=[]
-    for(const publisher of allowedSources(brand)){
+    for(const publisher of article?[]:allowedSources(brand)){
       try{
         const candidates=await relevantArticles(brand,publisher)
         for(const candidate of candidates){
@@ -338,13 +351,16 @@ export async function runIndustryNewsRadar() {
       reason:failures.join('; ').slice(0,180)});continue}
     const text=captionFor(brand,source,article)
     try {
-      await writeClient.create({
-        _id:id,_type:'socialNewsPost',brand,day:today,status:'reserved',
+      if(retry&&exists){
+        await writeClient.patch(id).ifRevisionId(exists._rev).set({status:'reserved',attempts:Number(exists.attempts||1)+1,lastRetryAt:new Date().toISOString(),errors:[]}).commit()
+      }else await writeClient.create({
+        _id:id,_type:'socialNewsPost',brand,day:today,status:'reserved',attempts:1,
         sourceName:source.name,sourceUrl:article.url,sourceTitle:article.title,
         sourcePublishedAt:article.publishedAt,caption:text,
         createdAt:new Date().toISOString(),
       })
     }catch{results.push({brand,status:'claimed_elsewhere'});continue}
+    let publishingStarted=false
     let instagramSubmitted=false
     let facebookSubmitted=false
     const errors:string[]=[]
@@ -353,8 +369,9 @@ export async function runIndustryNewsRadar() {
     try{
       await writeClient.patch(id).set({status:'generating'}).commit()
       const carousel=await makeSourceCarousel(brand,source,article,today,slot)
+      publishingStarted=true
       await writeClient.patch(id).set({
-        imageAssetId:carousel.assets[0],imageUrl:carousel.images[0],
+        publishStartedAt:new Date().toISOString(),imageAssetId:carousel.assets[0],imageUrl:carousel.images[0],
         carouselImages:carousel.images,carouselAssetIds:carousel.assets,
         slideCount:8,format:'carousel',status:'publishing',
       }).commit()
@@ -394,9 +411,10 @@ export async function runIndustryNewsRadar() {
       }))
     }catch(error){
       const reason=error instanceof Error?error.message.slice(0,120):'unknown'
-      await writeClient.patch(id).set({status:'failed',errors:[reason],
+      const status=publishingStarted?'verification_required':'generation_failed'
+      await writeClient.patch(id).set({status,errors:[reason],
         finishedAt:new Date().toISOString()}).commit().catch(()=>{})
-      results.push({brand,status:'failed',reason})
+      results.push({brand,status,reason})
     }
   }
   return {enabled:true,day:today,results}
