@@ -37,3 +37,29 @@ for(const [host,handle] of Object.entries({
   'www.nuvemshop.com.br':'nuvemshop',
   'tray.com.br':'traycommerce',
 }))if(sourceInstagramHandle(host)!==handle)throw Error('Source handle mismatch '+host)
+
+
+// Permanent source-wiring regression guard; complements live image QA.
+// No paid calls are made during a build.
+import {readFileSync} from 'node:fs'
+const read=(name)=>readFileSync(new URL('../'+name,import.meta.url),'utf8')
+const premium=read('app/api/social-agent/premiumSlide.ts')
+const radar=read('app/api/social-agent/newsRadar.ts')
+const engine=read('app/api/social-agent/engine.ts')
+const assets=read('app/api/cron/social-assets/route.ts')
+const publisher=read('app/api/social-agent/eyagenciaCarousel.ts')
+const socialRender=read('scripts/social-media-render.mjs')
+const preview=read('app/api/qa/radar-cover/route.ts')
+assert.match(premium,/resize\(1080,1350,\{fit:'contain'/)
+assert.match(premium,/verdict\.approved===true&&Number\(verdict\.score\)>=85/)
+assert.match(premium,/slide\.cta/)
+assert.match(premium,/SOCIAL_AGENT_IMAGES_ENABLED!=='true'/)
+assert.match(premium,/throw Error\('Arte final reprovada pela revisao visual'\)/)
+assert.match(radar,/renderPremiumSlide\(brand,slide,i\+j\)/)
+assert.match(engine,/renderPremiumSlide\('velo-delivery'/)
+assert.match(engine,/return premiumInterior\(/)
+assert.match(assets,/premiumRenderer:renderPremiumSlide/)
+assert.match(socialRender,/await premiumRenderer\('eyagencia'/)
+assert.match(publisher,/mediaVersion == "premium-gpt-image-v4"/)
+assert.match(preview,/renderPremiumSlide\(brand,/)
+console.info('[premium-visual-contract] shared renderer, no-crop, QA threshold, and version gate verified')
