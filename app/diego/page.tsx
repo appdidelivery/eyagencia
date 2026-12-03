@@ -29,6 +29,8 @@ type LiveLink = {
   icon: string;
   label?: string;
   featured?: boolean;
+  brand?: "ey" | "velo" | "btc";
+  logo?: string;
   spotlight?: boolean;
 };
 
@@ -39,14 +41,26 @@ const publishedLinks: LiveLink[] = [
     href: "https://www.eyagencia.com.br/",
     icon: "✳",
     label: "MEUS NEGÓCIOS",
-    featured: true
+    featured: true,
+    brand: "ey",
+    logo: "/eyagencia-logo-verde.png"
   },
   {
     title: "Velo Delivery · minha plataforma",
     subtitle: "Tecnologia própria para delivery, gestão e vendas online",
     href: "https://www.velodelivery.com.br/",
     icon: "◈",
-    label: "PRODUTO DIGITAL"
+    label: "PRODUTO DIGITAL",
+    brand: "velo",
+    logo: "https://velodelivery.com.br/Velo-Delivery.png"
+  },
+  {
+    title: "Aprenda BTC em 21 minutos",
+    subtitle: "21 milhões. 21 minutos. Dinheiro, inflação e Bitcoin na prática.",
+    href: "https://btc21-aprenda.vercel.app",
+    icon: "₿",
+    label: "MINICURSO GRATUITO · 21 LIÇÕES",
+    brand: "btc"
   },
   {
     title: "Livros que eu li · minha biblioteca",
@@ -91,30 +105,6 @@ const publishedLinks: LiveLink[] = [
     href: "/clientes",
     icon: "▦"
   },
-  {
-    title: "Minha trajetória profissional",
-    subtitle: "Da ComSchool e Soluções Net aos projetos de hoje",
-    href: "#trajetoria",
-    icon: "◈"
-  },
-  {
-    title: "IA aplicada ao e-commerce",
-    subtitle: "Ferramentas, aplicações e guias práticos",
-    href: "/ia-ecommerce",
-    icon: "✳"
-  },
-  {
-    title: "Artigos e conteúdos técnicos",
-    subtitle: "E-commerce, SEO, dados, automação e IA",
-    href: "/blog",
-    icon: "▤"
-  },
-  {
-    title: "Contato profissional",
-    subtitle: "Converse com a EyAgencia sobre seu projeto",
-    href: "https://wa.me/554832200260?text=Ol%C3%A1%2C%20vim%20pelo%20perfil%20do%20Diego%20Lemes%20e%20gostaria%20de%20conversar%20sobre%20um%20projeto.",
-    icon: "✉"
-  }
 ];
 
 const upcoming = [
@@ -124,21 +114,9 @@ const upcoming = [
     icon: "◫",
     phase: "Em breve"
   },
-  {
-    title: "Enquanto a Água Subia",
-    subtitle: "Livro 02 · enchente de 2024, memória e solidariedade",
-    icon: "≋",
-    phase: "Em breve"
-  },
-  {
-    title: "Materiais, produtos e metodologias",
-    subtitle: "Guias, templates e recursos aplicáveis ao seu negócio",
-    icon: "◇",
-    phase: "Em breve"
-  }
 ];
 
-const bioLinkIds = ["eyagencia", "velo_delivery", "livros", "playlist", "coleta_projeto", "coleta_voluntarios", "academia_ia", "projetos", "trajetoria", "ia_ecommerce", "artigos", "contato"];
+const bioLinkIds = ["eyagencia", "velo_delivery", "btc21", "livros", "playlist", "coleta_projeto", "coleta_voluntarios", "academia_ia", "projetos"];
 
 function LiveCard({ item, position }: { item: LiveLink; position: number }) {
   const external = item.href.startsWith("https://");
@@ -147,11 +125,11 @@ function LiveCard({ item, position }: { item: LiveLink; position: number }) {
       linkId={bioLinkIds[position - 1] || "outro"}
       position={position}
       href={item.href}
-      className={item.featured ? styles.featuredCard : item.spotlight ? styles.spotlightCard : styles.linkCard}
+      className={[item.featured ? styles.featuredCard : item.spotlight ? styles.spotlightCard : styles.linkCard, item.brand === "ey" ? styles.eyCard : item.brand === "velo" ? styles.veloCard : item.brand === "btc" ? styles.btcCard : ""].filter(Boolean).join(" ")}
       target={external ? "_blank" : undefined}
       rel={external ? "noopener noreferrer" : undefined}
     >
-      <span className={styles.cardIcon} aria-hidden="true">{item.icon}</span>
+      <span className={styles.cardIcon} aria-hidden="true">{item.logo ? <Image src={item.logo} alt="" width={62} height={42} unoptimized /> : item.icon}</span>
       <span className={styles.cardText}>
         {item.label ? <span className={styles.cardKicker}>{item.label}</span> : null}
         <strong>{item.title}</strong>
@@ -221,7 +199,7 @@ export default function DiegoBioPage() {
               <div><b>2014</b><small>formação<br />ComSchool</small></div>
             </div>
 
-            <TrackedLink linkId="instagram" position={13} className={styles.instagram} href="https://www.instagram.com/tidiegolemes/" target="_blank" rel="noopener noreferrer">
+            <TrackedLink linkId="instagram" position={publishedLinks.length + 1} className={styles.instagram} href="https://www.instagram.com/tidiegolemes/" target="_blank" rel="noopener noreferrer">
               <span className={styles.instagramIcon} aria-hidden="true">◎</span>
               Acompanhe no Instagram <span aria-hidden="true">↗</span>
             </TrackedLink>
@@ -253,12 +231,12 @@ export default function DiegoBioPage() {
             <div className={styles.introPanel}>
               <span className={styles.panelEyebrow}><span /> PORTAL DE LINKS</span>
               <h2>Ideias em movimento.<br /><span>Conhecimento para compartilhar.</span></h2>
-              <p>Explore os projetos e conteúdos disponíveis agora. Novas publicações, livros e formações vão aparecer por aqui conforme forem concluídos.</p>
+              <p>Explore os projetos e conteúdos disponíveis agora. Aprenda, descubra novas ideias e acompanhe meus projetos.</p>
             </div>
 
             <section className={styles.linkSection} aria-labelledby="active-title">
               <div className={styles.sectionHead}>
-                <h2 id="active-title">Projetos, livros e solidariedade</h2>
+                <h2 id="active-title">Projetos, cursos, livros e solidariedade</h2>
                 <span className={styles.ready}><span /> DISPONÍVEL</span>
               </div>
               <div className={styles.cardList}>{publishedLinks.map((item, index) => <LiveCard key={item.title} item={item} position={index + 1} />)}</div>
@@ -266,7 +244,7 @@ export default function DiegoBioPage() {
 
             <section className={styles.linkSection} aria-labelledby="soon-title">
               <div className={styles.sectionHead}>
-                <h2 id="soon-title">O que vem por aí</h2>
+                <h2 id="soon-title">Meu próximo livro</h2>
                 <span className={styles.building}>EM DESENVOLVIMENTO</span>
               </div>
               <div className={styles.cardList}>
@@ -281,7 +259,7 @@ export default function DiegoBioPage() {
                   </div>
                 ))}
               </div>
-              <p className={styles.soonNote}>Esses conteúdos ainda não estão publicados. Os botões serão habilitados quando estiverem prontos.</p>
+              <p className={styles.soonNote}>O livro será disponibilizado aqui quando estiver pronto.</p>
             </section>
           </div>
         </main>
