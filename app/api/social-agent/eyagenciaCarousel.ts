@@ -101,7 +101,7 @@ async function findEligiblePackage(): Promise<Package | null> {
   const since=new Date(Date.now()-21*86400000).toISOString()
   const packages = await writeClient.fetch<Package[]>(
     '*[_type == "socialPackage" && state == "rendered" && mediaStatus == "rendered" && ' +
-    'count(carouselMedia) == 8 && defined(sourcePublishedAt) && sourcePublishedAt >= $since && ' +
+    'mediaVersion == "premium-gpt-image-v4" && count(carouselMedia) == 8 && defined(sourcePublishedAt) && sourcePublishedAt >= $since && ' +
     '!defined(instagramCarouselPostId) && ' +
     '!(publishStatus in ["publishing","published","verification_required"]) && ' +
     'coalesce(publishAttempts,0) < $maxAttempts] | order(sourcePublishedAt desc)[0...8]' +

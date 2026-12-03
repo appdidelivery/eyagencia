@@ -1,3 +1,4 @@
+import {renderPremiumSlide} from './premiumSlide'
 import {writeClient} from '../../../sanity/lib/writeClient'
 import {runScheduledSophiaReel} from './sophiaReels'
 import {makeBrandSocialSvg, makeBrandMotivationSvg, supportedBrandSlug} from '../../../scripts/brand-social-visual.mjs'
@@ -137,58 +138,30 @@ async function createCaption(brand: Brand, topic: string, day: string) {
   return {caption, concept, slides}
 }
 
-async function createImage(brand: Brand, concept: string, day: string, topic: string, mode: 'social'|'motivation'='social', closing=false) {
-  const pictures = (brand.approvedImages || [])
-    .map((img) => img.asset?.url)
-    .filter((url): url is string => Boolean(url && url.startsWith('https://cdn.sanity.io/images/')))
-
-  async function saveComposed(background: Buffer|null,source:'approved'|'generated'|'illustrated') {
-    const svg=mode==='motivation'
-      ? makeBrandMotivationSvg({slug:brand.slug,topic,date:day,closing,cover:true,photographic:Boolean(background)})
-      : makeBrandSocialSvg({
-          slug:brand.slug,topic,concept,date:day,cover:true,photographic:Boolean(background),
-        })
-    const buffer=await renderBrandArt(svg,background?{backgroundBuffer:background}:{})
-    const asset=await writeClient.assets.upload('image',buffer,{
-      filename:'premium-social-v3-'+mode+'-'+brand.slug+'-'+day+'-'+source+'.png',
-      contentType:'image/png',
-    })
-    return {url:asset.url,assetId:asset._id}
-  }
-
-  // Official photos take priority and are transformed into complete editorial
-  // artwork. The user's original image is never sent to a text generation model.
-  if(pictures.length) {
-    const picture=pictures[Number(day.replace(/-/g,''))%pictures.length]
-    try {
-      const response=await fetch(picture,{cache:'no-store',signal:AbortSignal.timeout(12000)})
-      if(!response.ok||!String(response.headers.get('content-type')||'').startsWith('image/'))
-        throw new Error('approved_image_unavailable')
-      const bytes=Buffer.from(await response.arrayBuffer())
-      if(bytes.length<8000||bytes.length>12*1024*1024)throw new Error('approved_image_size')
-      return await saveComposed(bytes,'approved')
-    }catch(error) {
-      console.warn('[social-art] approved photo unavailable; drawing topic-specific vector instead',
-        error instanceof Error?error.message:'unknown')
-    }
-  }
-
-  if(process.env.SOCIAL_AGENT_IMAGES_ENABLED!=='true' || !supportedBrandSlug(brand.slug))
-    return saveComposed(null,'illustrated')
-
-  // A strict two-proposal limit and a vision-based critic run before posting.
-  // The compositing layer still owns every character and official logo.
-  const creative=await generateEditorialPhoto({
-    brandSlug:brand.slug,topic,concept,date:day,mode,
-    references:brand.creativeReferences||[],
-  })
-  console.info('[social-studio] creative_approved',JSON.stringify({
-    brand:brand.slug,mode,model:creative.model,score:creative.score,
-    attempts:creative.attempts,maxImageCostUsd:creative.maximumEstimatedImageCostUsd,
-  }))
-  return saveComposed(creative.buffer,'generated')
+function premiumBrand(slug:string):'eyagencia'|'velo-delivery' {
+  if(slug!=='eyagencia'&&slug!=='velo-delivery')throw Error('premium_brand_unsupported')
+  return slug
 }
-
+function premiumScene(slug:string,topic:string,index:number) {
+  return (slug==='velo-delivery'?'Photorealistic Brazilian commercial kitchen with restaurant team, takeaway packaging and active food preparation':'Photorealistic Brazilian ecommerce workspace with people, products, packaging and practical business tasks')+'; scene about '+topic.slice(0,110)+'; distinct composition '+index
+}
+function shortCopy(value:string,max:number){
+  const s=value.replace(/\s+/g,' ').trim()
+  if(s.length<=max)return s
+  const sentence=s.match(/^[^.!?]+[.!?]/)?.[0]
+  if(sentence&&sentence.length<=max)return sentence
+  return s.slice(0,max+1).replace(/\s+\S*$/,'').replace(/[,;:]$/,'')+'…'
+}
+async function premiumAsset(brand:Brand,day:string,headline:string,description:string,cta:string,index:number,last=false){
+  const slug=premiumBrand(brand.slug)
+  const shot=await renderPremiumSlide(slug,{headline:shortCopy(headline,110),description:shortCopy(description,150),cta,scene:premiumScene(slug,headline,index),last},index)
+  const asset=await writeClient.assets.upload('image',shot.png,{filename:'premium-v4-'+slug+'-'+day+'-'+index+'.png',contentType:'image/png'})
+  return {url:asset.url,assetId:asset._id}
+}
+async function createImage(brand: Brand, concept: string, day: string, topic: string, mode: 'social'|'motivation'='social', closing=false) {
+  const cta=mode==='motivation'?'COLOQUE EM PRÁTICA':brand.slug==='velo-delivery'?'MELHORE SUA OPERAÇÃO':'DESCUBRA COMO EVOLUIR'
+  return premiumAsset(brand,day,topic,concept===topic?'':concept,cta,0,closing)
+}
 function publicJpeg(url: string) {
   const parsed = new URL(url)
   if (parsed.protocol !== 'https:' || parsed.hostname !== 'cdn.sanity.io') {
@@ -302,29 +275,10 @@ async function publishInstagramCarousel(igId: string, token: string, images: str
   if (!ready) throw new Error('Instagram: parent_not_ready')
   return metaPost(igId + '/media_publish', token, {creation_id: parent})
 }
-async function buildVeloCarousel(brand: Brand, day: string, topic: string,
-  concept: string, coverUrl: string, slides: string[]) {
-  if (brand.slug !== 'velo-delivery' || slides.length !== 6)
-    throw new Error('Velo: carousel_script_invalid')
-  const titles = [...slides, 'Salve este guia e revise uma melhoria por vez']
-  const images = [coverUrl]
-  const assetIds: string[] = []
-  for (const [index, title] of titles.entries()) {
-    const svg = makeBrandSocialSvg({
-      slug: brand.slug, topic: title, concept: topic + ' ' + concept, cover:false,
-      date: day + '-slide-' + (index + 2),
-    })
-    const buffer = await renderBrandArt(svg)
-    const asset = await writeClient.assets.upload('image', buffer, {
-      filename: 'velo-carousel-' + day + '-' + (index + 2) + '.png', contentType: 'image/png',
-    })
-    assetIds.push(asset._id)
-    images.push(publicJpeg(asset.url))
-  }
-  if (images.length !== 8) throw new Error('Velo: carousel_render_incomplete')
-  return {images, assetIds}
+async function buildVeloCarousel(brand: Brand, day: string, topic: string, concept: string, coverUrl: string, slides: string[]) {
+  if(brand.slug!=='velo-delivery'||slides.length!==6)throw Error('Velo: carousel_script_invalid')
+  return premiumInterior(brand,day,coverUrl,[...slides,'Salve este guia e revise uma melhoria por vez'])
 }
-
 
 // Each phrase is original, not copied or attributed to a viral third-party
 // post. The week-index rotation prevents repetitive feed covers.
@@ -467,47 +421,24 @@ function weeklyMotivation(slug:string, day:string, weekday:number) {
   }
 }
 async function createMotivationImage(brand:Brand,day:string,title:string,closing:boolean) {
-  const hasPhoto=Boolean((brand.approvedImages||[]).length)
-  if(hasPhoto || process.env.SOCIAL_AGENT_IMAGES_ENABLED==='true') {
-    try {
-      // This reuses the existing cost-gated image workflow. It never activates
-      // a paid model when the image toggle is disabled.
-      return await createImage(brand,title,day,title,'motivation',closing)
-    } catch(error) {
-      console.warn('[social-art-v3] premium motivation image rejected',
-        error instanceof Error ? error.message.slice(0,140) : 'unknown')
-      // Quality first: never publish a generic vector substitute when paid
-      // photographic generation was requested and failed safety/visual QA.
-      if(process.env.SOCIAL_AGENT_IMAGES_ENABLED==='true')throw error
-    }
-  }
-  const buffer=await renderBrandArt(makeBrandMotivationSvg({
-    slug:brand.slug,topic:title,date:day,closing,cover:true,
-  }))
-  const asset=await writeClient.assets.upload('image',buffer,{
-    filename:'premium-motivation-v3-'+brand.slug+'-'+day+'.png',contentType:'image/png',
-  })
-  return {url:asset.url,assetId:asset._id}
+  return createImage(brand,title,day,title,'motivation',closing)
 }
 async function buildMotivationCarousel(brand:Brand,day:string,coverUrl:string,messages:string[]) {
   if(messages.length!==6)throw new Error('motivation_slides_invalid')
-  const content=[...messages,'Salve este lembrete e compartilhe com quem empreende.']
+  return premiumInterior(brand,day,coverUrl,[...messages,'Salve este lembrete e compartilhe com quem empreende.'])
+}
+async function premiumInterior(brand:Brand,day:string,coverUrl:string,messages:string[]){
   const images=[coverUrl],assetIds:string[]=[]
-  for(let i=0;i<content.length;i++){
-    const buffer=await renderBrandArt(makeBrandMotivationSvg({
-      slug:brand.slug,topic:content[i],date:day+'-'+i,
+  for(let start=0;start<messages.length;start+=4){
+    const batch=await Promise.all(messages.slice(start,start+4).map((title,j)=>{
+      const i=start+j
+      return premiumAsset(brand,day,title,'',i===messages.length-1?'SALVE E COMPARTILHE':'COLOQUE EM PRÁTICA',i+1,i===messages.length-1)
     }))
-    const asset=await writeClient.assets.upload('image',buffer,{
-      filename:'weekly-motivation-'+brand.slug+'-'+day+'-'+(i+2)+'.png',
-      contentType:'image/png',
-    })
-    assetIds.push(asset._id)
-    images.push(publicJpeg(asset.url))
+    for(const asset of batch){images.push(publicJpeg(asset.url));assetIds.push(asset.assetId)}
   }
-  if(images.length!==8)throw new Error('motivation_carousel_incomplete')
+  if(images.length!==8)throw Error('premium_carousel_incomplete')
   return {images,assetIds}
 }
-
 
 type PracticalEdition={cover:string;messages:[string,string,string,string,string,string]}
 const PRACTICAL: Record<'eyagencia'|'velo-delivery',PracticalEdition[]> = {
@@ -563,22 +494,7 @@ function weeklyPractical(slug:string,day:string){
 }
 async function buildPracticalCarousel(brand:Brand,day:string,coverUrl:string,messages:string[]){
   if(messages.length!==6)throw new Error('practical_slides_invalid')
-  const images=[coverUrl],assetIds:string[]=[]
-  const captions=[...messages,'Salve este guia e escolha um ajuste para colocar em prática.']
-  for(const [i,title] of captions.entries()){
-    const svg=makeBrandSocialSvg({
-      slug:brand.slug,topic:title,concept:'Dica prática para a operação',date:day+'-tip-'+(i+2),
-    })
-    const png=await renderBrandArt(svg)
-    const asset=await writeClient.assets.upload('image',png,{
-      filename:'social-practical-'+brand.slug+'-'+day+'-'+(i+2)+'.png',
-      contentType:'image/png',
-    })
-    assetIds.push(asset._id)
-    images.push(publicJpeg(asset.url))
-  }
-  if(images.length!==8)throw new Error('practical_carousel_incomplete')
-  return {images,assetIds}
+  return premiumInterior(brand,day,coverUrl,[...messages,'Salve este guia e escolha um ajuste para colocar em prática.'])
 }
 
 async function processBrand(brand: Brand, day: string, weekday: number): Promise<Result> {
@@ -801,44 +717,16 @@ async function renderVeloBlogCarousel(post:VeloBlogSource,day:string) {
   ]
   if(slides.length!==8)throw new Error('Velo: blog carousel incomplete')
   const images:string[]=[],assetIds:string[]=[]
-  // Two distinct photographic scenes instead of a repeated vector-only template.
-  const photos=new Map<number,Buffer>()
-  if(process.env.SOCIAL_AGENT_IMAGES_ENABLED==='true'){
-    for(const index of [0,4]){
-      try{
-        const shot=await generateEditorialPhoto({
-          brandSlug:'velo-delivery',
-          topic:index===0?post.title:String(slides[index]).slice(0,160),
-          concept:'Cena distinta de operacao de restaurante real, luz cinematografica, composicao premium',
-          date:day+'-blog-'+index,mode:'social',
-        })
-        photos.set(index,shot.buffer)
-      }catch(error){
-        console.warn('[social-studio] Velo blog photo unavailable',index,
-          error instanceof Error?error.message.slice(0,105):'unknown')
-        // Never submit a new carousel with an unreviewed illustrated cover.
-        if(index===0)throw error
-        // Interior photographic details can be omitted when cover passes QA.
-      }
-    }
-  }
-  for(const [i,title] of slides.entries()){
-    const divider=i===0?-1:title.indexOf(': ')
-    const heading=divider>0?title.slice(0,divider):title
-    const detail=divider>0?title.slice(divider+2):''
-    const image=makeBrandSocialSvg({
-      slug:'velo-delivery',topic:heading.slice(0,120),
-      subtitle:detail.slice(0,150),cover:i===0,
-      concept:'Conteúdo do blog Velo Delivery: '+(post.title||''),
-      date:day+'-blog-'+(i+1),photographic:photos.has(i),
-    })
-    const png=await renderBrandArt(image,photos.has(i)?{backgroundBuffer:photos.get(i)}:{})
-    const asset=await writeClient.assets.upload('image',png,{
-      filename:'velo-blog-carousel-'+day+'-'+(i+1)+'.png',
-      contentType:'image/png',
-    })
-    assetIds.push(asset._id)
-    images.push(publicJpeg(asset.url))
+  for(let start=0;start<slides.length;start+=4){
+    const batch=await Promise.all(slides.slice(start,start+4).map(async (title,j)=>{
+      const i=start+j
+      const divider=i===0?-1:title.indexOf(': ')
+      const heading=divider>0?title.slice(0,divider):title
+      const detail=divider>0?title.slice(divider+2):''
+      const shot=await renderPremiumSlide('velo-delivery',{headline:shortCopy(heading,110),description:shortCopy(detail,150),cta:i===slides.length-1?'LEIA O ARTIGO COMPLETO':'MELHORE SUA OPERAÇÃO',scene:premiumScene('velo-delivery',post.title,i),last:i===slides.length-1},i)
+      return writeClient.assets.upload('image',shot.png,{filename:'velo-blog-premium-v4-'+day+'-'+(i+1)+'.png',contentType:'image/png'})
+    }))
+    for(const asset of batch){assetIds.push(asset._id);images.push(publicJpeg(asset.url))}
   }
   return {images,assetIds}
 }
