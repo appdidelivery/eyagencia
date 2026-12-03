@@ -85,14 +85,6 @@ const publishedLinks: LiveLink[] = [
     spotlight: true
   },
   {
-    title: "Seja voluntário · Coleta de Alimentos",
-    subtitle: "Grande Florianópolis · entre no grupo e participe da ação de 07/11",
-    href: "https://chat.whatsapp.com/G22xoJnYVLRLQj3KjB6CTX?s=cl&p=a&iam=2",
-    icon: "✳",
-    label: "ENTRAR NO GRUPO · VOLUNTARIADO",
-    spotlight: true
-  },
-  {
     title: "Academia gratuita · IA na Prática",
     subtitle: "15 missões para aprender, aplicar e criar serviços com IA",
     href: "/academia-ia",
@@ -116,7 +108,7 @@ const upcoming = [
   },
 ];
 
-const bioLinkIds = ["eyagencia", "velo_delivery", "btc21", "livros", "playlist", "coleta_projeto", "coleta_voluntarios", "academia_ia", "projetos"];
+const bioLinkIds = ["eyagencia", "velo_delivery", "btc21", "livros", "playlist", "coleta_projeto", "academia_ia", "projetos"];
 
 function LiveCard({ item, position }: { item: LiveLink; position: number }) {
   const external = item.href.startsWith("https://");
