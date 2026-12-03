@@ -26,11 +26,15 @@ export async function GET(request:NextRequest){
   const brand=request.nextUrl.searchParams.get('brand')
   if(brand!=='eyagencia'&&brand!=='velo-delivery')return NextResponse.json({error:'invalid_brand'},{status:400})
   const index=request.nextUrl.searchParams.get('slide')==='2'?1:0
+  let rejected:{png:Buffer;score:number;attempts:number;model:string;issues:string[]}|undefined
   try{
     const b=cases[brand]
-    const shot=await renderPremiumSlide(brand,{headline:b.headlines[index],description:b.descriptions[index],cta:b.ctas[index],scene:b.scenes[index]},index)
+    const shot=await renderPremiumSlide(brand,{headline:b.headlines[index],description:b.descriptions[index],cta:b.ctas[index],scene:b.scenes[index]},index,sample=>{rejected=sample})
     if(request.nextUrl.searchParams.get('format')==='image')return new NextResponse(new Uint8Array(shot.png),{headers:{'Content-Type':'image/png','Cache-Control':'private, max-age=3600'}})
     const preview=await sharp(shot.png).resize(540,675).jpeg({quality:80}).toBuffer()
-    return NextResponse.json({ok:true,brand,slide:index+1,model:shot.model,score:shot.score,attempts:shot.attempts,dimensions:'1080x1350',publishes:false,preview:preview.toString('base64')},{headers:{'Cache-Control':'no-store'}})
-  }catch(error){return NextResponse.json({ok:false,brand,slide:index+1,error:error instanceof Error?error.message.slice(0,160):'unknown',publishes:false},{status:503})}
+    return NextResponse.json({ok:true,approved:true,brand,slide:index+1,model:shot.model,score:shot.score,attempts:shot.attempts,dimensions:'1080x1350',publishes:false,preview:preview.toString('base64')},{headers:{'Cache-Control':'no-store'}})
+  }catch(error){
+    if(rejected){const sample=rejected as {png:Buffer;score:number;attempts:number;model:string;issues:string[]};const preview=await sharp(sample.png).resize(540,675).jpeg({quality:80}).toBuffer();return NextResponse.json({ok:false,approved:false,brand,slide:index+1,score:sample.score,model:sample.model,issues:sample.issues,publishes:false,preview:preview.toString('base64')},{status:422})}
+    return NextResponse.json({ok:false,brand,slide:index+1,error:error instanceof Error?error.message.slice(0,160):'unknown',publishes:false},{status:503})
+  }
 }
