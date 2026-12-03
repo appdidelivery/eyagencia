@@ -1,5 +1,6 @@
 import {NextRequest, NextResponse} from 'next/server'
 import {renderPendingSocialMedia} from '../../../../scripts/social-media-render.mjs'
+import {renderPremiumSlide} from '../../social-agent/premiumSlide'
 import {syncBlogSocialPackages} from '../../social-agent/blogPackage'
 
 export const runtime='nodejs'
@@ -21,7 +22,7 @@ export async function GET(request:NextRequest){
     const packages = process.env.CONTENT_AGENT_SOCIAL_PACKAGES_ENABLED === 'true'
       ? await syncBlogSocialPackages(5)
       : []
-    const result=await renderPendingSocialMedia({maxPackages:2})
+    const result=await renderPendingSocialMedia({maxPackages:1,premiumRenderer:renderPremiumSlide})
     console.info('[social-assets-cron]',JSON.stringify({...result,packages:packages.map(x=>x.result)}))
     return NextResponse.json({ok:true,...result},{headers:{'Cache-Control':'no-store'}})
   }catch(error){
