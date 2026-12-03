@@ -1,6 +1,6 @@
 import {premiumComposition,ART_DIRECTION_VERSION} from './premium-social-scene.mjs'
 import {generateEditorialPhoto} from './creative-studio.mjs'
-const VERSION=ART_DIRECTION_VERSION
+const VERSION='premium-gpt-image-v4'
 const API='v2026-07-01'
 function settings(){
   const project=process.env.NEXT_PUBLIC_SANITY_PROJECT_ID
@@ -123,7 +123,7 @@ export function makeSocialSvg(pkg,frame,format,index,count,usePhoto=false,layer=
 }
 async function getPackages(cfg){
   const since=new Date(Date.now()-21*86400000).toISOString()
-  const groq='*[_type=="socialPackage" && defined(sourcePublishedAt) && sourcePublishedAt >= $since && state != "published" && (coalesce(mediaStatus,"") != "rendered" || count(carouselMedia) != 8 || count(storyMedia) != 4)] | order(sourcePublishedAt desc)[0...20]{_id,_rev,title,sourceSlug,sourcePostId,carousel,stories,mediaStatus,carouselMedia,storyMedia,"heroImageUrl":*[_type=="post" && _id == ^.sourcePostId][0].mainImage.asset->url}'
+  const groq='*[_type=="socialPackage" && defined(sourcePublishedAt) && sourcePublishedAt >= $since && state != "published" && !defined(instagramCarouselPostId) && !(publishStatus in ["publishing","published","verification_required"]) && (coalesce(mediaVersion,"") != "premium-gpt-image-v4" || coalesce(mediaStatus,"") != "rendered" || count(carouselMedia) != 8 || count(storyMedia) != 4)] | order(sourcePublishedAt desc)[0...20]{_id,_rev,title,sourceSlug,sourcePostId,carousel,stories,mediaStatus,carouselMedia,storyMedia,"heroImageUrl":*[_type=="post" && _id == ^.sourcePostId][0].mainImage.asset->url}'
   const url=new URL(cfg.root+'/data/query/'+encodeURIComponent(cfg.dataset))
   url.searchParams.set('query',groq)
   url.searchParams.set('$since',JSON.stringify(since))
@@ -193,7 +193,8 @@ export async function verifySocialVisual(png,kind,mask,background){
   if(glyphs<1000||clipped>0||readable/glyphs<.95)
     throw Error('Social visual failed headline contrast/glyph QA: '+JSON.stringify({glyphs,clipped,readable}))
 }
-export async function renderPendingSocialMedia({maxPackages=1}={}){
+export async function renderPendingSocialMedia({maxPackages=1,premiumRenderer}={}){
+  if(typeof premiumRenderer!=='function')throw Error('Premium carousel renderer is required')
   const cfg=settings()
   const sharp= (await import('sharp')).default
   const packages=(await getPackages(cfg)).slice(0,Math.min(4,Math.max(1,maxPackages)))
@@ -246,6 +247,17 @@ export async function renderPendingSocialMedia({maxPackages=1}={}){
       for(let i=0;i<frames.length;i+=3){
         const batch=frames.slice(i,i+3)
         const media=await Promise.all(batch.map(async ({frame,index,kind,total})=>{
+          let png
+          if(kind==='carousel'){
+            const headline=str(frame.title||pkg.title,110)
+            const description=str(frame.text||'',150)
+            const shot=await premiumRenderer('eyagencia',{
+              headline,description,cta: index===total-1?'LEIA O ARTIGO COMPLETO':'APLIQUE NO SEU E-COMMERCE',
+              scene:'Photorealistic Brazilian ecommerce business scene about '+str(pkg.title,100)+'; visual focus '+headline+'; distinct editorial composition '+(index+1),
+              last:index===total-1,
+            },index)
+            png=shot.png
+          }else{
           const picture=index%2===0?hero:(innerPhoto||hero)
           const withPhoto=Boolean(picture)
           const svg=makeSocialSvg(pkg,frame,kind,index,total,withPhoto)
@@ -256,10 +268,11 @@ export async function renderPendingSocialMedia({maxPackages=1}={}){
           const compose=async layer=>base
             ?sharp(base).composite([{input:layer,top:0,left:0}]).png({compressionLevel:8}).toBuffer()
             :layer
-          const png=await compose(overlay)
+          png=await compose(overlay)
           const backgroundLayer=await sharp(Buffer.from(makeSocialSvg(pkg,frame,kind,index,total,withPhoto,'background'))).png().toBuffer()
           const mask=await sharp(Buffer.from(makeSocialSvg(pkg,frame,kind,index,total,withPhoto,'headline-mask'))).png().toBuffer()
           await verifySocialVisual(png,kind,mask,await compose(backgroundLayer))
+          }
           const name='eyagencia-social-'+String(pkg.sourceSlug||'blog').replace(/[^a-z0-9-]/g,'').slice(0,50)+'-'+kind+'-'+String(index+1)+'.png'
           const asset=await upload(cfg,png,name)
           return {
