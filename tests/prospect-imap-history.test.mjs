@@ -8,7 +8,7 @@ function fixture({prior=[],outgoing=[],folders=[{specialUse:"\\Sent",path:"Envia
  const client={
   async mailboxOpen(path,{readOnly}){assert.equal(readOnly,true);step(path==="INBOX"?"inbox_open":"sent_open");},
   async list(){step("sent_list");return folders;},
-  async search(query,{uid}){assert.equal(uid,true);const inbound=Object.hasOwn(query,"from");assert.equal(query[inbound?"from":"to"],"example.invalid");step(inbound?"inbox_search":"sent_search");return inbound?prior:outgoing;}
+  async search(query,{uid}){assert.equal(typeof uid,"boolean");const inbound=Object.hasOwn(query,"from");assert.equal(query[inbound?"from":"to"],"example.invalid");step(inbound?"inbox_search":"sent_search");return inbound?prior:outgoing;}
  };
  return {calls,client};
 }
@@ -33,5 +33,32 @@ test("logs only classified failures and pinpoints all five stages",async()=>{
  for(const stage of ["inbox_open","inbox_search","sent_list","sent_open","sent_search"]){
   const {client}=fixture({failure:stage});
   assert.deepEqual(await checkHistory(client,"example.invalid",classify),{state:"unavailable",stage,reason:"falha controlada"});
+ }
+});
+test("can use ordinary SEARCH after UID SEARCH rejection",async()=>{
+ const {client}=fixture();
+ let attempts=0;
+ client.search=async(_query,{uid})=>{attempts++;if(uid)throw Error("unsupported");return [];};
+ assert.deepEqual(await checkHistory(client,"example.invalid",classify),{state:"clear"});
+ assert.equal(attempts,4);
+});
+function scan({messages=[{uid:1,envelope:{from:[{address:"x@other.invalid"}]}}],change=false,count=1}={}){
+ const {client}=fixture({folders:[{path:"Enviados",name:"Enviados"}]});
+ let folder="",reads=0;
+ client.mailboxOpen=async(p,{readOnly})=>{assert.equal(readOnly,true);folder=p;reads=0;};
+ client.search=async()=>false;
+ client.status=async(p,opts)=>{assert.equal(folder,p);assert.deepEqual(opts,{messages:true,uidNext:true,uidValidity:true});return {messages:count,uidNext:++reads===2&&change?3:2,uidValidity:10n};};
+ client.fetch=async function*(range,fields,opts){assert.equal(range,"1:1");assert.deepEqual(fields,{uid:true,envelope:true});assert.deepEqual(opts,{uid:true});yield* messages;};
+ return client;
+}
+test("scans complete immutable envelope range without reading bodies",async()=>{
+ assert.deepEqual(await checkHistory(scan(),"example.invalid",classify),{state:"clear"});
+ const mail=[{uid:1,envelope:{from:[{address:"p@sub.example.invalid"}]}}];
+ assert.deepEqual(await checkHistory(scan({messages:mail}),"example.invalid",classify),{state:"prior",stage:"inbox_search"});
+});
+test("incomplete, changing or oversized snapshots stay blocked",async()=>{
+ for(const input of [{messages:[]},{change:true},{count:12001},{messages:[{uid:1}]}]){
+  const result=await checkHistory(scan(input),"example.invalid",classify);
+  assert.equal(result.state,"unavailable");assert.equal(result.stage,"inbox_search");
  }
 });
