@@ -1,6 +1,5 @@
 import {writeClient} from '../../../sanity/lib/writeClient'
-import {renderBrandArt} from '../../../scripts/render-brand-art.mjs'
-import {generateEditorialPhoto} from '../../../scripts/creative-studio.mjs'
+import {renderPremiumSlide,type PremiumSlide} from './premiumSlide'
 import {
   NEWS_SOURCES, sourceInstagramHandle, extractNewsLinks, extractNewsDate, articleHeadline,
   isRecent, rankHeadline,
@@ -159,37 +158,6 @@ async function pageToken(keys:{pageId?:string;token:string}) {
 }
 // Mandatory photographic cover, followed by readable editorial typography.
 // Never replace a rejected photo with a generic vector.
-const radarPalettes = {
-  eyagencia:{name:'EYAGENCIA',label:'RADAR DO E-COMMERCE',bg:'#084044',accent:'#ff997c',soft:'#78e1d2',site:'eyagencia.com.br'},
-  'velo-delivery':{name:'VELO DELIVERY',label:'RADAR DO FOODSERVICE',bg:'#07132b',accent:'#ff8b25',soft:'#44e0ff',site:'velodelivery.com.br'},
-} as const
-function escapeRadarText(value:string) {
-  return value.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&apos;')
-}
-function wrapRadar(value:string,limit:number) {
-  const lines:string[]=[]
-  let line=''
-  for(const word of value.trim().split(/\s+/)){
-    for(const part of (word.match(new RegExp('.{1,'+limit+'}','gu'))||[])){
-      const candidate=line?line+' '+part:part
-      if(line&&Array.from(candidate).length>limit){lines.push(line);line=part}
-      else line=candidate
-    }
-  }
-  if(line)lines.push(line)
-  return lines
-}
-function fitRadar(value:string,width:number,height:number,preferred:number){
-  for(let size=preferred;size>=26;size-=2){
-    const lines=wrapRadar(value,Math.max(8,Math.floor(width/(size*.72))))
-    const leading=Math.ceil(size*1.24)
-    if(lines.length*leading<=height)return {lines,size,leading}
-  }
-  throw Error('radar_text_does_not_fit')
-}
-function renderRadarText(layout:ReturnType<typeof fitRadar>,x:number,y:number,color:string,accent?:string){
-  return layout.lines.map((line,index)=>'<text x="'+x+'" y="'+(y+index*layout.leading)+'" fill="'+(accent&&index===layout.lines.length-1?accent:color)+'" font-family="Noto Sans, sans-serif" font-weight="700" font-size="'+layout.size+'">'+escapeRadarText(line)+'</text>').join('')
-}
 function radarCTA(brand:BrandKey,title:string) {
   if(/pix|pagamento|checkout|cart[aã]o/i.test(title))return 'ENTENDA O IMPACTO NOS PAGAMENTOS'
   if(/seo|busca|google/i.test(title))return 'VEJA O IMPACTO NA VISIBILIDADE'
@@ -205,65 +173,43 @@ function radarCoverHeadline(brand:BrandKey,title:string){
   if(clean.length<=110)return clean
   return brand==='eyagencia'?'O que essa notícia muda no e-commerce?':'O que essa notícia muda no foodservice?'
 }
-function radarOverlay(brand:BrandKey,headline:string,source:Source,index:number,cta:string){
-  const p=radarPalettes[brand],cover=index===0,closing=index===7
-  const title=fitRadar(headline,cover?655:890,cover?510:550,cover?74:66)
-  const action=cover?fitRadar(cta,820,95,30):null
-  return '<svg xmlns="http://www.w3.org/2000/svg" width="1080" height="1080" viewBox="0 0 1080 1080">'+
-    '<defs><linearGradient id="shade" x1="0%" y1="0%" x2="100%" y2="0%"><stop stop-color="'+p.bg+'" stop-opacity=".98"/><stop offset=".53" stop-color="'+p.bg+'" stop-opacity=".88"/><stop offset="1" stop-color="'+p.bg+'" stop-opacity=".12"/></linearGradient></defs>'+
-    (cover?'<rect width="1080" height="1080" fill="url(#shade)"/>':'<rect width="1080" height="1080" fill="'+p.bg+'"/>')+
-    '<rect x="80" y="82" width="8" height="100" rx="4" fill="'+p.accent+'"/>'+
-    '<text x="106" y="118" fill="'+p.soft+'" font-family="Noto Sans, sans-serif" font-size="32" font-weight="700">'+escapeRadarText(cover||closing?p.name:p.label)+'</text>'+
-    '<text x="106" y="164" fill="#ffffff" font-family="Noto Sans, sans-serif" font-size="26">'+escapeRadarText(cover?p.label:closing?'FONTE E PRÓXIMOS PASSOS':String(index+1).padStart(2,'0')+' / 08 · ANÁLISE EDITORIAL')+'</text>'+
-    '<path d="M80 220 H'+(cover?500:1000)+'" stroke="'+p.accent+'" stroke-width="5"/>'+
-    renderRadarText(title,82,310,'#ffffff',p.accent)+
-    (cover&&action?'<rect x="78" y="832" width="924" height="126" rx="15" fill="'+p.accent+'"/>'+renderRadarText(action,105,action.lines.length===1?906:878,p.bg):'')+
-    (closing?'<text x="82" y="890" fill="'+p.soft+'" font-size="29" font-family="Noto Sans, sans-serif">Leia a matéria original indicada na legenda.</text>':'')+
-    '<rect y="990" width="1080" height="90" fill="'+p.bg+'" opacity=".97"/>'+
-    '<text x="82" y="1045" fill="#ffffff" font-family="Noto Sans, sans-serif" font-size="25">'+escapeRadarText(cover||closing?p.site:'Fonte: '+source.name)+'</text>'+
-    '<text x="998" y="1045" text-anchor="end" fill="'+p.soft+'" font-family="Noto Sans, sans-serif" font-size="25">'+(cover?'DESLIZE PARA ENTENDER':closing?'SALVE PARA CONSULTAR':String(index+1).padStart(2,'0')+' / 08')+'</text></svg>'
-}
-export async function renderRadarPhotoCover(brand:BrandKey,source:Source,title:string,day:string,slot:string) {
-  const sharp=(await import('sharp')).default
-  const shot=await generateEditorialPhoto({
-    brandSlug:brand,topic:title,
-    concept:'Fotografia editorial premium relacionada ao assunto específico da notícia. Cena realista, sem ilustração, ícones ou texto; foco à direita e espaço escuro à esquerda para headline e CTA.',
-    date:day+'-'+slot+'-radar-cover',mode:'social',
-  })
-  if(!shot.model.startsWith('openai/gpt-image-')||shot.score<70)throw Error('radar_photo_not_approved')
-  const hero=await sharp(shot.buffer).rotate().resize(1080,1080,{fit:'cover',position:'centre'}).png().toBuffer()
-  const overlay=await renderBrandArt(radarOverlay(brand,radarCoverHeadline(brand,title),source,0,radarCTA(brand,title)))
-  const png=await sharp(hero).composite([{input:overlay,top:0,left:0}]).png().toBuffer()
-  return {png,model:shot.model,score:shot.score,attempts:shot.attempts}
+
+function radarSlides(brand:BrandKey,source:Source,title:string):PremiumSlide[]{
+  const isEy=brand==='eyagencia'
+  const scene=isEy?'Brazilian ecommerce team in a realistic modern product fulfillment workspace':'Brazilian restaurant owner and kitchen staff in a real foodservice operation'
+  const hook=radarCoverHeadline(brand,title)
+  const observation=angle(brand,title).replace(/^Ponto para (observar|o gestor):\s*/i,'')
+  const items=[
+    {headline:hook,description:'Veja o que essa notícia pode significar para seu negócio.',cta:radarCTA(brand,title),scene:scene+'; dramatic wide establishing shot'},
+    {headline:'01. ENTENDA A NOTÍCIA',description:title,cta:'CONFIRA O CONTEXTO',scene:scene+'; close-up of a professional reading an article, screen angled away'},
+    {headline:'02. AVALIE O IMPACTO',description:observation,cta:'IDENTIFIQUE O QUE MUDA',scene:scene+'; different angle, manager discussing operations with colleague'},
+    {headline:'03. CONFIRA OS FATOS',description:'Leia a matéria original antes de tomar decisões.',cta:'CONSULTE A FONTE ORIGINAL',scene:scene+'; close-up of hands reviewing printed documents with no readable text'},
+    {headline:'04. OLHE PARA SUA OPERAÇÃO',description:isEy?'Compare a novidade com a jornada de compra da sua loja.':'Compare a novidade com a rotina do seu restaurante.',cta:isEy?'REVISE A JORNADA DE COMPRA':'REVISE SUA ROTINA',scene:scene+'; hands organizing real products or meals on counter'},
+    {headline:'05. SEPARE FATOS DE HIPÓTESES',description:'Não transforme tendências em certezas sem verificar.',cta:'ANALISE ANTES DE AGIR',scene:scene+'; team reviewing notes together, no legible screens'},
+    {headline:'06. DEFINA O PRÓXIMO PASSO',description:'Escolha o que acompanhar e registre os resultados.',cta:'PLANEJE SUA PRÓXIMA AÇÃO',scene:scene+'; operator planning daily tasks in a notebook'},
+    {headline:'CONTINUE BEM INFORMADO',description:'Crédito editorial: '+source.name+'. Leia a matéria original na legenda.',cta:'SALVE ESTE CARROSSEL',scene:scene+'; optimistic team at work',last:true},
+  ]
+  return items
 }
 async function makeSourceCarousel(brand:BrandKey,source:Source,article:Article,day:string,slot:string) {
-  const title=article.title
-  const slides=[
-    radarCoverHeadline(brand,title),
-    title,
-    angle(brand,title),
-    'Confira os fatos diretamente na matéria original antes de tomar decisões.',
-    brand==='eyagencia'
-      ? 'Compare essa novidade com a jornada de compra da sua loja.'
-      : 'Compare essa novidade com a rotina do seu restaurante.',
-    'Separe informações confirmadas de hipóteses para o seu negócio.',
-    'Defina o que acompanhar e registre o resultado na sua operação.',
-    'Crédito editorial: '+source.name,
-  ]
-  const shot=await renderRadarPhotoCover(brand,source,title,day,slot)
-  const cta=radarCTA(brand,title)
+  const slides=radarSlides(brand,source,article.title)
+  // All eight final creatives must pass before any publication is submitted.
+  // Concurrency is limited to four to avoid unbounded image requests.
+  const shots:Awaited<ReturnType<typeof renderPremiumSlide>>[]=[]
+  for(let i=0;i<slides.length;i+=4){
+    const batch=await Promise.all(slides.slice(i,i+4).map((slide,j)=>renderPremiumSlide(brand,slide,i+j)))
+    shots.push(...batch)
+  }
   const images:string[]=[],assets:string[]=[]
-  for(const [index,headline] of slides.entries()){
-    const png=index===0?shot.png:await renderBrandArt(radarOverlay(brand,headline,source,index,cta))
-    const asset=await writeClient.assets.upload('image',png,{
-      filename:'radar-photo-v2-'+brand+'-'+day+'-'+slot+'-'+(index+1)+'.png',
-      contentType:'image/png',
+  for(const [index,shot] of shots.entries()){
+    const asset=await writeClient.assets.upload('image',shot.png,{
+      filename:'radar-premium-v3-'+brand+'-'+day+'-'+slot+'-'+(index+1)+'.png',contentType:'image/png',
     })
     images.push(imageJpeg(asset.url))
     assets.push(asset._id)
   }
-  if(images.length!==8)throw new Error('carousel_incomplete')
-  console.info('[social-news] photographic_cover_approved',JSON.stringify({brand,model:shot.model,score:shot.score,attempts:shot.attempts}))
+  if(images.length!==8)throw Error('carousel_incomplete')
+  console.info('[social-news] premium_carousel_approved',JSON.stringify({brand,slides:shots.length,scores:shots.map(x=>x.score),model:shots[0].model}))
   return {images,assets}
 }
 async function publishSourceCarousel(keys:{instagramId:string;token:string},images:string[],caption:string) {
