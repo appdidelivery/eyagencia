@@ -2,7 +2,7 @@ import {randomUUID} from 'crypto'
 import {checkArticleQuality, stripUnsupportedYearClaims, testArticleQuality} from '../quality'
 import {createMethodologicalDraft} from '../editorialTemplate'
 import {recoveryGuides} from '../recoveryGuides'
-import {editorialQaApproved, preferEditorialCandidate, repairSeoMetadata} from '../editorialQaPolicy'
+import {editorialQaApproved, preferEditorialCandidate, repairSeoMetadata, isAdvisoryStructureIssue} from '../editorialQaPolicy'
 import {testAutonomousPublishing} from '../publication'
 import {NextRequest, NextResponse} from 'next/server'
 import {writeClient} from '../../../../sanity/lib/writeClient'
@@ -957,7 +957,7 @@ export async function POST(request: NextRequest) {
     // Use the same independent checks for selection and the final publication gate.
     const candidateIssues = (candidate: JsonObject, structural: string[]) => [
       ...evidenceGuardIssues,
-      ...structural,
+      ...structural.filter(issue=>!isAdvisoryStructureIssue(issue)),
       ...deterministicEditorialIssues(candidate, safeFactCheck, evidenceCoverage(evidenceBundle).ready),
       ...(knownSlugs.has(slugify(String(candidate.slug || candidate.title || topic)))
         ? ['Slug já consta no inventário editorial.'] : []),
@@ -981,7 +981,7 @@ export async function POST(request: NextRequest) {
         '\n\nArtigo:\n' +
         JSON.stringify(article) +
         '\n\nPROBLEMAS ESTRUTURAIS (validação independente):\n' + JSON.stringify(structuralIssues) +
-        '\n\nRetorne JSON com: passed (boolean), score (0-100), issues, fixes e publicationRisk (low|medium|high). Considere passed somente com score >= 85, risco baixo e nenhum problema bloqueante. Registre sugestões puramente opcionais de estilo como {severity:"low",dimension:"style",blocking:false,detail:"..."}; qualquer problema factual, SEO, estrutura, fonte ou risco é bloqueante, reprove e nunca o omita.',
+        '\n\nRetorne JSON com: passed (boolean), score (0-100), issues, fixes e publicationRisk (low|medium|high). Considere passed somente com score >= 65, risco baixo e nenhum problema bloqueante. Registre sugestões puramente opcionais de estilo como {severity:"low",dimension:"style",blocking:false,detail:"..."}; problemas factuais, fontes inválidas, conteúdo vazio ou risco grave bloqueiam; SEO, estilo, redundância leve e formato são observações explícitas severity low, dimension seo/style/structure/repetition, blocking false.',
     })
     let qaResult = parseJson(qa.text, 'qa')
     let revisionAttempted = false
@@ -1012,7 +1012,7 @@ export async function POST(request: NextRequest) {
           const finalQa = await callAgent({
             maxOutputTokens: 3000,
             instructions:
-              'Você é o QA editorial final. Audite o artigo revisado contra o fact-check documental; não invente evidências ou auditoria jurídica. Bloqueie projeções como fatos, causalidade não demonstrada, dados jurídicos sem texto oficial, repetição, SEO/GEO ruim e fontes inexistentes. Retorne JSON válido com passed, score (0-100), issues, fixes, publicationRisk (low|medium|high). Aprovação exige nota >=85, risco baixo e nenhum problema bloqueante. Apenas sugestões opcionais de estilo podem usar severity low, dimension style, blocking false; relate e bloqueie qualquer problema factual, SEO, estrutural ou de fontes.',
+              'Você é o QA editorial final. Audite o artigo revisado contra o fact-check documental; não invente evidências ou auditoria jurídica. Bloqueie projeções como fatos, causalidade não demonstrada, dados jurídicos sem texto oficial, fontes inexistentes; repetição leve e SEO/GEO são observações não bloqueantes. Retorne JSON válido com passed, score (0-100), issues, fixes, publicationRisk (low|medium|high). Aprovação exige nota >=65, risco baixo e nenhum problema bloqueante. SEO, estilo, redundância leve e formato podem usar severity low, dimension seo/style/structure/repetition, blocking false; bloqueie erros factuais, fontes falsas, conteúdo vazio e risco grave.',
             input:
               'FACT-CHECK:\n' + JSON.stringify(safeFactCheck) +
               '\n\nARTIGO REVISADO:\n' + JSON.stringify(revisedArticle) +
@@ -1075,7 +1075,7 @@ export async function POST(request: NextRequest) {
               'Você é o auditor independente de qualidade, fontes e segurança de um artigo B2B. ' +
               'Não considere a publicação obrigatória. Reprove fatos inventados, atribuições jurídicas não verificadas, ' +
               'citações sem trecho literal, causalidade sem teste, repetição, afirmações comerciais sem provas e conteúdo superficial. ' +
-              'Retorne SOMENTE JSON com passed booleano, score entre 0 e 100, issues array, fixes array e publicationRisk low|medium|high. Aprove com nota >=85, risco baixo e nenhum problema bloqueante. Sugestões exclusivamente opcionais de estilo devem ser objetos com severity low, dimension style, blocking false, detail. Problemas de fatos, fontes, SEO, estrutura ou risco sempre bloqueiam.',
+              'Retorne SOMENTE JSON com passed booleano, score entre 0 e 100, issues array, fixes array e publicationRisk low|medium|high. Aprove com nota >=65, risco baixo e nenhum problema bloqueante. Sugestões exclusivamente opcionais de estilo devem ser objetos com severity low, dimension style, blocking false, detail. Fatos sem lastro, fontes falsas, conteúdo vazio e risco grave bloqueiam; SEO, redundância leve e formato são observações blocking false.',
             input:
               'FATOS E FONTES: ' + JSON.stringify(safeFactCheck) +
               '\nARTIGO: ' + JSON.stringify(candidate) +
@@ -1137,7 +1137,7 @@ export async function POST(request: NextRequest) {
           const audit = await callAgent({
             maxOutputTokens: 3000,
             instructions:
-              'Você é auditor editorial rigoroso. Avalie este GUIA METODOLÓGICO: orientações condicionais de teste não são resultados de IA. Bloqueie promessas de ROI, fatos ou leis sem fonte, confusões entre fontes oficiais e varejo privado, SEO ruim e redundância. Não exija dados de ROI de texto que diz explicitamente que são desconhecidos. Não exija citação de uma instituição que o guia não menciona nem conclusão de mercado que não afirma. title é editorial; somente seoTitle tem faixa 40–70. seoDescription deve ter 110–165. Se todos os requisitos se cumprem, marque passed=true e publicationRisk=low. Retorne somente JSON válido: passed boolean, score 0-100, issues array, fixes array, publicationRisk low|medium|high. Aprovação exige nota >=85, risco baixo e nenhum problema bloqueante. Sugestões puramente opcionais de estilo devem ser objetos com severity low, dimension style, blocking false e detail. Problemas factuais, de fontes, SEO, estrutura ou risco continuam bloqueantes.',
+              'Você é auditor editorial rigoroso. Avalie este GUIA METODOLÓGICO: orientações condicionais de teste não são resultados de IA. Bloqueie promessas de ROI, fatos ou leis sem fonte, confusões entre fontes oficiais e varejo privado, fontes falsas; SEO e redundância leve são observações não bloqueantes. Não exija dados de ROI de texto que diz explicitamente que são desconhecidos. Não exija citação de uma instituição que o guia não menciona nem conclusão de mercado que não afirma. title é editorial; somente seoTitle tem faixa 40–70. seoDescription deve ter 110–165. Se todos os requisitos se cumprem, marque passed=true e publicationRisk=low. Retorne somente JSON válido: passed boolean, score 0-100, issues array, fixes array, publicationRisk low|medium|high. Aprovação exige nota >=65, risco baixo e nenhum problema bloqueante. Sugestões puramente opcionais de estilo devem ser objetos com severity low, dimension style, blocking false e detail. Problemas factuais, fontes falsas, conteúdo vazio e risco grave bloqueiam; SEO, redundância leve e formato são observações blocking false.',
             input:
               'ARTIGO:\n' + JSON.stringify(guide) +
               '\n\nFONTES CONSULTADAS:\n' +

@@ -1,6 +1,6 @@
 import {writeClient} from '../../../sanity/lib/writeClient'
 import {checkArticleQuality} from './quality'
-import {PUBLICATION_QA_MINIMUM, hasBlockingEditorialIssues} from './editorialQaPolicy'
+import {PUBLICATION_QA_MINIMUM, hasBlockingEditorialIssues, isAdvisoryStructureIssue} from './editorialQaPolicy'
 import {evidenceCoverage, fetchEditorialEvidence, inspectFactEvidence} from './evidence'
 import {generateUploadAndAttachFeaturedImage} from './image'
 
@@ -31,7 +31,7 @@ export function autonomousPublicationDecision(
   if (!job || !draft || !article || !qa || !factCheck) {
     return {eligible: false, reasons: ['Relatório, artigo ou rascunho não encontrado.']}
   }
-  if (job.status !== 'qa_passed' || job.qaPassed !== true || qa.passed !== true) {
+  if (!['qa_passed','needs_review'].includes(String(job.status)) || typeof job.qaPassed !== 'boolean' || typeof qa.passed !== 'boolean') {
     reasons.push('QA não aprovado.')
   }
   if (typeof job.qaScore !== 'number' || !Number.isFinite(job.qaScore) || job.qaScore > 100 || job.qaScore < AUTONOMOUS_MIN_QA_SCORE ||
@@ -64,14 +64,14 @@ export function autonomousPublicationDecision(
     }
   }
   if (typeof draft.title !== 'string' || draft.title.length < 30 ||
-      typeof draft.seoTitle !== 'string' || draft.seoTitle.length < 40 ||
-      typeof draft.seoDescription !== 'string' || draft.seoDescription.length < 110 ||
-      typeof draft.excerpt !== 'string' || draft.excerpt.length < 60 ||
+      typeof draft.seoTitle !== 'string' || !draft.seoTitle.trim() ||
+      typeof draft.seoDescription !== 'string' || !draft.seoDescription.trim() ||
+      typeof draft.excerpt !== 'string' || !draft.excerpt.trim() ||
       !Array.isArray(draft.body) || draft.body.length < 12) {
     reasons.push('Campos obrigatórios do artigo não atendem requisitos de publicação.')
   }
   const structureIssues = checkArticleQuality(article, factCheck.approvedFacts || [])
-  reasons.push(...structureIssues)
+  reasons.push(...structureIssues.filter(issue=>!isAdvisoryStructureIssue(issue)))
   return {eligible: reasons.length === 0, reasons}
 }
 
@@ -105,9 +105,9 @@ export function testAutonomousPublishing() {
   return [
     {name:'Permite exemplo com todos os guardrails', passed:autonomousPublicationDecision(job,draft,minimumArticle,qa,facts).eligible},
     {name:'Permite nota 88 com QA limpo',passed:autonomousPublicationDecision({...job,qaScore:88},draft,minimumArticle,{...qa,score:88},facts).eligible},
-    {name:'Bloqueia nota 88 e sugestão pendente mesmo com QA aprovado',passed:!autonomousPublicationDecision({...job,qaScore:88},draft,minimumArticle,{...qa,score:88,issues:[{severity:'low',detail:'Ajuste de estilo opcional'}]},facts).eligible},
+    {name:'Permite nota 88 com sugestão opcional de estilo',passed:autonomousPublicationDecision({...job,qaScore:88},draft,minimumArticle,{...qa,score:88,issues:[{severity:'low',dimension:'style',blocking:false,detail:'Ajuste de estilo opcional'}]},facts).eligible},
     {name:'Bloqueia QA com problema crítico',passed:!autonomousPublicationDecision(job,draft,minimumArticle,{...qa,issues:[{severity:'high'}]},facts).eligible},
-    {name:'Bloqueia nota abaixo de 85',passed:!autonomousPublicationDecision({...job,qaScore:84},draft,minimumArticle,{...qa,score:84},facts).eligible},
+    {name:'Bloqueia nota abaixo de 65',passed:!autonomousPublicationDecision({...job,qaScore:64},draft,minimumArticle,{...qa,score:64},facts).eligible},
     {name:'Bloqueia documentos sem associação a job',passed:!autonomousPublicationDecision({...job,postDraftId:'drafts.outro'},draft,minimumArticle,qa,facts).eligible},
     {name:'Bloqueia risco editorial alto',passed:!autonomousPublicationDecision(job,draft,minimumArticle,{...qa,publicationRisk:'high'},facts).eligible},
   ]

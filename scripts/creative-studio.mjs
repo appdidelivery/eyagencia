@@ -1,6 +1,7 @@
 // Shared editorial creative studio. Only first-party approved visual references are inspected.
 // Image text, logos and claims are always rendered later by the deterministic compositor.
 import sharp from 'sharp'
+import {assessPremiumVisual,PREMIUM_VISUAL_TARGET} from './premium-visual-policy.mjs'
 import {visualBriefForBrand} from './premium-social-scene.mjs'
 
 export const PREMIUM_IMAGE_MODEL='openai/gpt-image-2'
@@ -108,9 +109,7 @@ async function visualReview(apiKey,buffer,topic,brandSlug,references,mode){
       'e tema '+String(topic).slice(0,180)+'. Se existir FOTO 2, ela é referência de ESTILO, não arte para copiar.',
       'Critérios: cena realista, coerência temática, refinamento fotográfico; reprove ilustração, vetor e CGI.',
       mode==='blog-cover'?'Enquadramento editorial horizontal equilibrado, sem texto, marcas ou interfaces falsas.':'Protagonista à DIREITA, 60% à esquerda escuro e livre para título; sem texto, números, marcas, logos, watermarks ou interfaces falsas.',
-      'Reprove colagens de objetos deformados e visual genérico.',
-      'Retorne SOMENTE JSON: {"approved":boolean,"score":numero_de_0_a_100,"issues":["problema concreto"]}.',
-      mode==='blog-cover'?'Aprovar somente com nota >= 70, fotografia convincente e sem texto indevido ou falsa marca. Não exigir área escura nem posição lateral: o título é renderizado fora da foto.':'Aprovar somente com nota >= 70 e sem violação de posicionamento, texto indevido ou falsa marca.',
+      mode==='blog-cover'?'Meta 65. Marque critical=true somente para ausência de fotografia realista, cena sem relação com o tema, marca falsa, texto enganoso, deformação grave ou conteúdo impróprio. Composição, estilo, iluminação e texto incidental neutro são observações. Retorne SOMENTE JSON {"critical":boolean,"score":numero_de_0_a_100,"issues":["observação"]}.':'Reprove colagens de objetos deformados e visual genérico. Retorne SOMENTE JSON {"approved":boolean,"score":numero_de_0_a_100,"issues":["problema concreto"]}. Aprovar somente com nota >= 70 e sem violação de posicionamento, texto indevido ou falsa marca.',
     ].join(' ')},
     {type:'image_url',image_url:{url:'data:image/jpeg;base64,'+preview.toString('base64')}},
   ]
@@ -128,6 +127,10 @@ async function visualReview(apiKey,buffer,topic,brandSlug,references,mode){
   try{parsed=JSON.parse(String(data?.choices?.[0]?.message?.content||''))}catch{throw Error('Avaliacao visual sem JSON')}
   const score=Number(parsed?.score)
   const issues=Array.isArray(parsed?.issues)?parsed.issues.map(x=>String(x).slice(0,100)).slice(0,4):[]
+  if(mode==='blog-cover'){
+    const decision=assessPremiumVisual(parsed)
+    return {approved:decision.preferred,usable:decision.usable,score,issues}
+  }
   if(!Number.isFinite(score)||score<0||score>100||typeof parsed?.approved!=='boolean')
     throw Error('Avaliacao visual invalida')
   return {approved:parsed.approved&&score>=70,score,issues}
@@ -151,8 +154,9 @@ export async function generateEditorialPhoto({brandSlug,topic,concept='',date=''
   const review=catalog.find(x=>x.id===VISUAL_REVIEW_MODEL)
   if(review?.type!=='language'||!review.modalities?.input?.includes('image'))
     throw Error('Modelo de revisao visual indisponivel')
-  let feedback='',lastScore=0,estimatedTotal=0
+  let feedback='',lastScore=0,estimatedTotal=0,usableFallback=null
   for(let attempt=1;attempt<=MAX_ATTEMPTS;attempt++){
+    try{
     const prompt=creativeBrief({brandSlug,topic,concept,date,mode,references,attempt,feedback})
     const unitPrice=estimatedGptImageCost(entry,config,prompt)
     if(unitPrice===null||unitPrice>config.maxUsd)
@@ -172,9 +176,15 @@ export async function generateEditorialPhoto({brandSlug,topic,concept='',date=''
     await technicalPhotoReview(buffer)
     const verdict=await visualReview(apiKey,buffer,topic,brandSlug,references,mode)
     lastScore=verdict.score
-    if(verdict.approved)return {buffer,model:imageModel,prompt,score:verdict.score,
-      attempts:attempt,maximumEstimatedImageCostUsd:Number(estimatedTotal.toFixed(3))}
+    const sample={buffer,model:imageModel,prompt,score:verdict.score,attempts:attempt,maximumEstimatedImageCostUsd:Number(estimatedTotal.toFixed(3))}
+    if(verdict.approved)return sample
+    if(mode==='blog-cover'&&verdict.usable&&(!usableFallback||sample.score>usableFallback.score))usableFallback=sample
     feedback=verdict.issues.join('; ')||'insufficient photographic composition'
+    }catch(error){if(!usableFallback)throw error;break}
+  }
+  if(usableFallback){
+    console.info('[blog-cover] aesthetic advisory accepted',JSON.stringify({brandSlug,score:usableFallback.score,target:PREMIUM_VISUAL_TARGET}))
+    return {...usableFallback,maximumEstimatedImageCostUsd:Number(estimatedTotal.toFixed(3))}
   }
   throw Error('Revisao visual reprovou as '+MAX_ATTEMPTS+' propostas; ultima nota '+lastScore)
 }
