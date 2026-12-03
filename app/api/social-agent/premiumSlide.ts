@@ -24,8 +24,8 @@ export async function renderPremiumSlide(brand:PremiumBrand,slide:PremiumSlide,i
       'Design a finished premium Instagram carousel advertisement in Brazilian Portuguese, visually striking, cinematic photographic realism, full-bleed photo, energetic commercial art direction, dimensional warm lighting. NOT a generic vector or plain text template.',
       'Brand palette: '+b.palette+'. Scene: '+slide.scene+'.',
       'Use giant condensed bold italic uppercase headline with white and accent highlights, high contrast, luminous CTA banner, visible photographic subject, strong depth, modern premium typography. '+(index>0?'Interior slide: title at top and photo fills lower half.':'Cover: dramatic headline and compelling human scene.'),
-      'Compose all text and essential subjects inside central 4:5 safe area of portrait canvas, leave top and bottom 10% free of text for crop.',
-      'Print ONLY these exact texts: '+JSON.stringify(required)+'. Do not invent metrics, percentages, product screenshots, logos, labels or claims. No misspellings.',
+      'Use the full portrait canvas. Put the exact brand name visibly at top, headline below, supporting copy, CTA banner, and BOTH website and swipe/save instruction in a footer. Leave 5% safe margins on all sides. Do not omit any required text.',
+      'Typeset each of the following exact texts as separate visible blocks, including the first and final two strings. Print ONLY these exact texts: '+JSON.stringify(required)+'. Do not invent metrics, percentages, product screenshots, logos, labels or claims. No misspellings.',
       feedback?'Correct prior review: '+feedback:'',
     ].filter(Boolean).join(' ')
     const cost=estimatedGptImageCost(entry,config,prompt)
@@ -35,9 +35,9 @@ export async function renderPremiumSlide(brand:PremiumBrand,slide:PremiumSlide,i
     const raw=Buffer.from(result.data[0].b64_json,'base64')
     const meta=await sharp(raw).metadata()
     if((meta.width||0)<700||(meta.height||0)<700)throw Error('Resolucao insuficiente')
-    const png=await sharp(raw).rotate().resize(1080,1350,{fit:'cover',position:'centre'}).png().toBuffer()
+    const png=await sharp(raw).rotate().resize(1080,1350,{fit:'contain',position:'centre',background:brand==='eyagencia'?'#084044':'#07132b'}).png().toBuffer()
     const reviewImage=await sharp(png).resize(864,1080).jpeg({quality:85}).toBuffer()
-    const review=await jsonFetch('/chat/completions',key,{model:VISUAL_REVIEW_MODEL,messages:[{role:'user',content:[{type:'text',text:'Avalie a arte FINAL cortada. Exija fotografia realista, CTA destacado, texto legível, sem cortes, cores da marca, sem números ou resultados inventados. Compare cada texto obrigatório exatamente: '+JSON.stringify(required)+'. Reprove erros, letras ilegíveis, falta de texto ou conteúdo adicional não autorizado. Use escala inteira de ZERO A CEM (0–100, NÃO 0–10). Uma arte excelente recebe 90 a 100. approved=true somente quando score>=85 e todos os textos obrigatórios estiverem corretos. Retorne somente JSON {"approved":boolean,"score":numero_inteiro_de_0_a_100,"issues":["..."]}.'},{type:'image_url',image_url:{url:'data:image/jpeg;base64,'+reviewImage.toString('base64')}}]}],response_format:{type:'json_object'},max_completion_tokens:300})
+    const review=await jsonFetch('/chat/completions',key,{model:VISUAL_REVIEW_MODEL,messages:[{role:'user',content:[{type:'text',text:'Avalie a arte FINAL sem recorte. Exija fotografia realista, CTA destacado, texto legível, sem cortes, cores da marca, sem números ou resultados inventados. Compare cada texto obrigatório exatamente: '+JSON.stringify(required)+'. Reprove erros, letras ilegíveis, falta de texto ou conteúdo adicional não autorizado. Use escala inteira de ZERO A CEM (0–100, NÃO 0–10). Uma arte excelente recebe 90 a 100. approved=true somente quando score>=85 e todos os textos obrigatórios estiverem corretos. Retorne somente JSON {"approved":boolean,"score":numero_inteiro_de_0_a_100,"issues":["..."]}.'},{type:'image_url',image_url:{url:'data:image/jpeg;base64,'+reviewImage.toString('base64')}}]}],response_format:{type:'json_object'},max_completion_tokens:300})
     const verdict=JSON.parse(String(review.choices?.[0]?.message?.content||'{}'))
     const issues=Array.isArray(verdict.issues)?verdict.issues.map((x:unknown)=>String(x).slice(0,130)).slice(0,5):[]
     console.info('[premium-social-slide]',JSON.stringify({brand,index,attempt,estimatedCostUsd:cost,score:verdict.score,approved:verdict.approved,issues}))
