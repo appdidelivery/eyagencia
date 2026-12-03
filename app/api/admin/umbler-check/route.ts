@@ -12,7 +12,7 @@ type Config=ReturnType<typeof umblerConfig>;
 async function verifyImap(c:Config,historyTest:boolean){
  const imap=new ImapFlow({host:c.imapHost,port:c.imapPort,secure:true,auth:{user:c.user,pass:c.pass},logger:false,connectionTimeout:7000,greetingTimeout:7000,socketTimeout:8000,tls:{rejectUnauthorized:true,minVersion:"TLSv1.2"},disableAutoIdle:true});
  imap.on("error",()=>{});
- const timer=setTimeout(()=>imap.close(),22000);
+ const timer=setTimeout(()=>imap.close(),43000);
  try{await imap.connect();if(historyTest){const history=await checkHistory(imap,"sdr-diagnostico.invalid",safeMailFailure);return {ok:true,history};}const mailbox=await imap.mailboxOpen("INBOX",{readOnly:true});return {ok:true,messageCount:mailbox.exists};}catch(error){return {ok:false,reason:safeMailFailure(error)};}finally{clearTimeout(timer);imap.close();}
 }
 async function verifySmtp(c:Config){

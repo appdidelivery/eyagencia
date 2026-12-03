@@ -14,7 +14,7 @@ export async function sendFirstContact(m:OutreachMessage){
  // prior contacts and opposition across both brands. No auto-followups.
  const imap=new ImapFlow({host:c.imapHost,port:c.imapPort,secure:true,auth:{user:c.user,pass:c.pass},logger:false,connectionTimeout:7000,greetingTimeout:7000,socketTimeout:8000,tls:{rejectUnauthorized:true,minVersion:"TLSv1.2"},disableAutoIdle:true});
  imap.on("error",()=>{});
- const timer=setTimeout(()=>imap.close(),22000);
+ const timer=setTimeout(()=>imap.close(),43000);
  try{
   await imap.connect();
   const history=await checkHistory(imap,hostOf(m.site),safeMailFailure);
