@@ -191,8 +191,8 @@ function radarSlides(brand:BrandKey,source:Source,title:string):PremiumSlide[]{
   ]
   return items
 }
-async function makeSourceCarousel(brand:BrandKey,source:Source,article:Article,day:string,slot:string) {
-  const slides=radarSlides(brand,source,article.title)
+export async function renderRadarCarousel(brand:BrandKey,source:Source,title:string) {
+  const slides=radarSlides(brand,source,title)
   // All eight final creatives must pass before any publication is submitted.
   // Concurrency is limited to four to avoid unbounded image requests.
   const shots:Awaited<ReturnType<typeof renderPremiumSlide>>[]=[]
@@ -200,6 +200,11 @@ async function makeSourceCarousel(brand:BrandKey,source:Source,article:Article,d
     const batch=await Promise.all(slides.slice(i,i+4).map((slide,j)=>renderPremiumSlide(brand,slide,i+j)))
     shots.push(...batch)
   }
+  if(shots.length!==8)throw Error('carousel_incomplete')
+  return shots
+}
+async function makeSourceCarousel(brand:BrandKey,source:Source,article:Article,day:string,slot:string) {
+  const shots=await renderRadarCarousel(brand,source,article.title)
   const images:string[]=[],assets:string[]=[]
   for(const [index,shot] of shots.entries()){
     const asset=await writeClient.assets.upload('image',shot.png,{
