@@ -1,4 +1,6 @@
 import {NextRequest,NextResponse} from 'next/server'
+import {renderRadarCarousel} from '../../social-agent/newsRadar'
+import {generateFeaturedImage} from '../../content-agent/image'
 import {renderPremiumSlide} from '../../social-agent/premiumSlide'
 import sharp from 'sharp'
 export const runtime='nodejs'
@@ -25,6 +27,26 @@ export async function GET(request:NextRequest){
   if(process.env.VERCEL_ENV!=='preview')return new NextResponse(null,{status:404})
   const brand=request.nextUrl.searchParams.get('brand')
   if(brand!=='eyagencia'&&brand!=='velo-delivery')return NextResponse.json({error:'invalid_brand'},{status:400})
+  const mode=request.nextUrl.searchParams.get('mode')
+  if(mode==='carousel'){
+    const started=Date.now()
+    try {
+      const title=brand==='eyagencia'?'Como a inteligência artificial pode melhorar o catálogo do e-commerce':'Como organizar os pedidos de delivery nos horários de pico'
+      const source={name:brand==='eyagencia'?'E-Commerce Brasil':'Abrasel',host:'example.com',listUrl:'https://example.com',articlePrefix:'/'}
+      const shots=await renderRadarCarousel(brand,source,title)
+      const thumbs=await Promise.all(shots.map(x=>sharp(x.png).resize(270,338).jpeg({quality:75}).toBuffer()))
+      const sheet=await sharp({create:{width:1080,height:676,channels:3,background:'#111111'}}).composite(thumbs.map((input,i)=>({input,left:(i%4)*270,top:Math.floor(i/4)*338}))).jpeg({quality:80}).toBuffer()
+      return NextResponse.json({ok:true,brand,mode,slides:shots.length,scores:shots.map(x=>x.score),attempts:shots.map(x=>x.attempts),model:shots[0].model,elapsedMs:Date.now()-started,publishes:false,preview:sheet.toString('base64')},{headers:{'Cache-Control':'no-store'}})
+    }catch(error){return NextResponse.json({ok:false,brand,mode,elapsedMs:Date.now()-started,publishes:false,error:error instanceof Error?error.message.slice(0,160):'unknown'},{status:503})}
+  }
+  if(mode==='blog'&&brand==='eyagencia'){
+    const started=Date.now()
+    const shot=await generateFeaturedImage({title:'Como organizar o catálogo de uma loja virtual',excerpt:'Revisão de atributos, fotos e descrições de produtos.',slug:'qa-catalogo'})
+    if(!shot.ok)return NextResponse.json({ok:false,brand,mode,error:shot.error,publishes:false},{status:503})
+    const meta=await sharp(shot.buffer).metadata()
+    const thumb=await sharp(shot.buffer).resize(540,360,{fit:'inside'}).jpeg({quality:80}).toBuffer()
+    return NextResponse.json({ok:true,brand,mode,model:shot.model,dimensions:[meta.width,meta.height],elapsedMs:Date.now()-started,publishes:false,preview:thumb.toString('base64')},{headers:{'Cache-Control':'no-store'}})
+  }
   const index=request.nextUrl.searchParams.get('slide')==='2'?1:0
   let rejected:{png:Buffer;score:number;attempts:number;model:string;issues:string[]}|undefined
   try{
