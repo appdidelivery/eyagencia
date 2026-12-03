@@ -75,6 +75,7 @@ export async function GET(request:Request){
    added=savedIds.length;
   }
   const sentByBrand:Record<Brand,number>={EYAGENCIA:0,VELO:0};
+  const sentCopies={saved:0,already_present:0,not_confirmed:0};
   for(const r of results){
    if(!r.row||!r.message||!savedIds.includes(r.row.id))continue;
    if(process.env.EY_PROSPECT_SEND_DISABLED==="1"){r.reason="send_disabled";continue;}
@@ -90,19 +91,23 @@ export async function GET(request:Request){
    catch(e){if(e instanceof CrmError&&e.status===409){r.reason="prior_attempt";continue;}throw e;}
    const outcome=await sendFirstContact(m);
    r.reason=outcome.state==="accepted"?"smtp_accepted":outcome.reason;
-   if(outcome.state==="accepted"){sent++;sentByBrand[r.brand]++;console.info("[prospect-agent] smtp_accepted",{date,brand:r.brand,rowId});}
+   if(outcome.state==="accepted"){
+    sent++;sentByBrand[r.brand]++;sentCopies[outcome.sentCopy.state]++;
+    console.info("[prospect-agent] smtp_accepted",{date,brand:r.brand,rowId,sentCopy:outcome.sentCopy.state});
+   }
    const record=await readSnapshot(sendPath,cfg);
    if(record)await writeSnapshot([{date,brand:r.brand,rowId,...outcome}],cfg,sendPath,record.version);
    // Record acceptance only, not inbox delivery. If the CRM changed, keep the
    // durable reservation and never resend; reconciliation can be manual.
    const after=await snapshot(cfg),currentRow=after.rows.find(x=>x.id===rowId);
    if(currentRow&&currentRow.status==="em revisão"){
-    const note=outcome.state==="accepted"?"SMTP aceitou o envio; Message-ID: "+outcome.messageId:"Envio não confirmado: "+outcome.reason;
+    const note=outcome.state==="accepted"?"SMTP aceitou o envio; Message-ID: "+outcome.messageId+
+     (outcome.sentCopy.state==="not_confirmed"?"\nCópia em Enviados não confirmada. Não reenviar.":"\nCópia disponível em Enviados da Umbler."):"Envio não confirmado: "+outcome.reason;
     const nextRows=after.rows.map(x=>x.id===rowId?{...x,status:outcome.state==="accepted"?"abordado":x.status,date:outcome.state==="accepted"?date:x.date,notes:(x.notes||"").slice(0,4500)+"\n\n"+note,nextAction:outcome.state==="accepted"?"Aguardar resposta; sem follow-up automático.":"Revisar motivo; sem reenvio automático.",updatedAt:new Date().toISOString(),updatedBy:"agent:prospect"}:x);
     try{await writeSnapshot(nextRows,cfg,path,after.version);}catch{console.warn("[prospect-agent] crm_reconciliation_required",{date,brand:r.brand,rowId,state:outcome.state});}
    }
   }
-  const summary={date,added,results:results.map(({row,message,...rest})=>rest),sent,sentByBrand};
+  const summary={date,added,results:results.map(({row,message,...rest})=>rest),sent,sentByBrand,sentCopies};
   const ledger=await readSnapshot(lockPath,cfg);if(ledger)await writeSnapshot([{...summary,state:"completed"}],cfg,lockPath,ledger.version);
   console.info("[prospect-agent]",summary);return json(summary);
  }catch(e){const code=e instanceof CrmError?"storage_conflict_or_unavailable":e instanceof Error&&["crm_not_initialized","archive_invalid","storage_unavailable","write_not_verified"].includes(e.message)?e.message:"run_failed";console.warn("[prospect-agent]",{date,code,sent});return json({error:code,date,sent,partial:true},503);}

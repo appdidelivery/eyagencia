@@ -2,6 +2,7 @@ import {ImapFlow} from "imapflow";
 import nodemailer from "nodemailer";
 import {umblerConfig,safeMailFailure} from "./umbler-config";
 import {checkHistory} from "./prospect-imap-history";
+import {archiveAcceptedCopy,deliverWithSentCopy,type SentCopy} from "./prospect-sent-copy";
 import {outreachRecipient} from "./prospect-outreach-policy";
 import {hostOf} from "./prospect-agent-model";
 import type {Brand} from "./prospecting";
@@ -12,21 +13,44 @@ export async function sendFirstContact(m:OutreachMessage){
  try{c=umblerConfig("contato",{UMBLER_CONTATO_PASSWORD:process.env.UMBLER_CONTATO_PASSWORD})}catch{return {state:"blocked",reason:"smtp_credential_unavailable"} as const;}
  // Prior correspondence is a conservative stop condition; CRM also checks
  // prior contacts and opposition across both brands. No auto-followups.
- const imap=new ImapFlow({host:c.imapHost,port:c.imapPort,secure:true,auth:{user:c.user,pass:c.pass},logger:false,connectionTimeout:7000,greetingTimeout:7000,socketTimeout:8000,tls:{rejectUnauthorized:true,minVersion:"TLSv1.2"},disableAutoIdle:true});
+ let sentFolder="";
+ const openImap=()=>new ImapFlow({host:c.imapHost,port:c.imapPort,secure:true,auth:{user:c.user,pass:c.pass},logger:false,connectionTimeout:7000,greetingTimeout:7000,socketTimeout:8000,tls:{rejectUnauthorized:true,minVersion:"TLSv1.2"},disableAutoIdle:true});
+ const imap=openImap();
  imap.on("error",()=>{});
  const timer=setTimeout(()=>imap.close(),43000);
  try{
   await imap.connect();
-  const history=await checkHistory(imap,hostOf(m.site),safeMailFailure);
+  const history=await checkHistory(imap,hostOf(m.site),safeMailFailure,path=>{sentFolder=path});
   if(history.state==="prior")return {state:"blocked",reason:"prior_correspondence"} as const;
   if(history.state==="unavailable")return {state:"blocked",reason:"imap "+history.stage+": "+history.reason} as const;
  }catch(error){return {state:"blocked",reason:"imap connect: "+safeMailFailure(error)} as const;}
  finally{clearTimeout(timer);imap.close();}
+ const date=new Date();
+ const messageId="<prospect-"+m.id+"@eyagencia.com.br>";
+ let raw:Buffer;
+ const composer=nodemailer.createTransport({streamTransport:true,buffer:true,newline:"windows"});
+ try{
+  const rendered=await composer.sendMail({from:{name:m.brand==="VELO"?"Velo Delivery | EYAGENCIA":"EYAGENCIA",address:c.user},replyTo:c.user,to:m.email,subject:m.subject,text:m.body,messageId,date,disableFileAccess:true,disableUrlAccess:true});
+  if(!Buffer.isBuffer(rendered.message))return {state:"blocked",reason:"mail_render_unavailable"} as const;
+  raw=rendered.message;
+ }catch{return {state:"blocked",reason:"mail_render_unavailable"} as const}
+ finally{composer.close();}
  const transport=nodemailer.createTransport({host:c.smtpHost,port:c.smtpPort,secure:false,requireTLS:true,auth:{user:c.user,pass:c.pass},tls:{rejectUnauthorized:true,minVersion:"TLSv1.2"},connectionTimeout:7000,greetingTimeout:7000,socketTimeout:15000,logger:false,debug:false});
  try{
-  const info=await transport.sendMail({from:{name:m.brand==="VELO"?"Velo Delivery | EYAGENCIA":"EYAGENCIA",address:c.user},replyTo:c.user,to:m.email,subject:m.subject,text:m.body,messageId:"<prospect-"+m.id+"@eyagencia.com.br>",disableFileAccess:true,disableUrlAccess:true});
-  const accepted=(info.accepted||[]).some((v:unknown)=>String(v).toLowerCase()===m.email.toLowerCase());
-  return accepted?{state:"accepted",messageId:String(info.messageId||"")} as const:{state:"uncertain",reason:"smtp_acceptance_not_confirmed"} as const;
- }catch(error){return {state:"uncertain",reason:"smtp: "+safeMailFailure(error)} as const;}
- finally{transport.close();}
+  return await deliverWithSentCopy({recipient:m.email,messageId,raw,date},{
+   send:(sameRaw,id)=>transport.sendMail({envelope:{from:c.user,to:[m.email]},raw:sameRaw,messageId:id,disableFileAccess:true,disableUrlAccess:true}),
+   classify:safeMailFailure,
+   archive:async(sameRaw,id,when):Promise<SentCopy>=>{
+    if(!sentFolder)return {state:"not_confirmed",reason:"folder_unavailable"};
+    const copy=openImap();
+    copy.on("error",()=>{});
+    const timeout=setTimeout(()=>copy.close(),18000);
+    try{
+     await copy.connect();
+     return await archiveAcceptedCopy(copy,{folder:sentFolder,raw:sameRaw,messageId:id,date:when});
+    }catch{return {state:"not_confirmed",reason:"archive_unavailable"}}
+    finally{clearTimeout(timeout);copy.close();}
+   },
+  });
+ }finally{transport.close();}
 }

@@ -5,9 +5,9 @@ type Envelope={from?:Address[];sender?:Address[];replyTo?:Address[];to?:Address[
 type Snapshot={messages?:number;uidNext?:number;uidValidity?:bigint};
 export type HistoryClient={
  mailboxOpen(path:string,options:{readOnly:true}):Promise<unknown>;
- search(query:SearchQuery,options:{uid:boolean}):Promise<number[]|false>;
+ search(query:SearchQuery,options:{uid:boolean}):Promise<number[]|false|undefined>;
  list():Promise<Array<{specialUse?:string;path:string;name?:string;flags?:Set<string>}>>;
- status?(path:string,query:{messages:true;uidNext:true;uidValidity:true}):Promise<Snapshot>;
+ status?(path:string,query:{messages:true;uidNext:true;uidValidity:true}):Promise<Snapshot|false>;
  fetch?(range:string,query:{uid:true;envelope:true},opts:{uid:true}):AsyncIterable<{uid:number;envelope?:Envelope}>;
 };
 export type HistoryResult=
@@ -16,8 +16,8 @@ export type HistoryResult=
  |{state:"unavailable";stage:HistoryStage;reason:string};
 const MAX_ENVELOPES=12000;
 const fields={messages:true,uidNext:true,uidValidity:true} as const;
-function snapshotOk(s:Snapshot):s is Required<Snapshot>{
- return Number.isSafeInteger(s.messages)&&s.messages!>=0&&Number.isSafeInteger(s.uidNext)&&s.uidNext!>=1&&typeof s.uidValidity==="bigint"&&s.uidValidity>0n;
+function snapshotOk(s:Snapshot|false):s is Required<Snapshot>{
+ return s!==false&&Number.isSafeInteger(s.messages)&&s.messages!>=0&&Number.isSafeInteger(s.uidNext)&&s.uidNext!>=1&&typeof s.uidValidity==="bigint"&&s.uidValidity>0n;
 }
 function matches(address:Address,domain:string){
  const value=address.address?.trim().toLowerCase();
@@ -47,7 +47,7 @@ async function lookup(client:HistoryClient,path:string,query:SearchQuery,domain:
  if(!snapshotOk(after)||count!==before.messages||after.messages!==before.messages||after.uidNext!==before.uidNext||after.uidValidity!==before.uidValidity)return "a pasta mudou ou a leitura ficou incompleta";
  return false;
 }
-export async function checkHistory(client:HistoryClient,domain:string,classify:(error:unknown)=>string):Promise<HistoryResult>{
+export async function checkHistory(client:HistoryClient,domain:string,classify:(error:unknown)=>string,onSentClear?:(path:string)=>void):Promise<HistoryResult>{
  let stage:HistoryStage="inbox_open";
  try{
   await client.mailboxOpen("INBOX",{readOnly:true});
@@ -67,6 +67,7 @@ export async function checkHistory(client:HistoryClient,domain:string,classify:(
   const outgoing=await lookup(client,sent,{to:domain},domain,classify);
   if(typeof outgoing==="string")return {state:"unavailable",stage,reason:outgoing};
   if(outgoing)return {state:"prior",stage};
+  onSentClear?.(sent);
   return {state:"clear"};
  }catch(error){return {state:"unavailable",stage,reason:classify(error)};}
 }
