@@ -11,7 +11,7 @@
     },
     {
       "path": "/api/cron/native-reposts",
-      "schedule": "20 14 * * 3,6"
+      "schedule": "20 14,16 * * 3,6"
     },
     {
       "path": "/api/cron/social-assets",
@@ -31,7 +31,7 @@
     },
     {
       "path": "/api/cron/social-news",
-      "schedule": "20 21 * * 6"
+      "schedule": "20 21,23 * * 6"
     },
     {
       "path": "/api/cron/weekly-stories",
