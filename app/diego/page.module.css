@@ -28,3 +28,19 @@
 .spotlightCard .activeMark{color:#dbffab;border-color:rgba(213,250,172,.54)}
 @media(max-width:480px){.spotlightCard{gap:9px;padding:12px 10px;min-height:86px}.activeMark{flex-basis:17px;width:17px;height:17px;font-size:10px}}
 @media(prefers-reduced-motion:reduce){.spotlightCard{transition:none}}
+
+/* Identidades oficiais: EyAgencia, Velo Delivery e BTC21. */
+.eyCard{background:linear-gradient(115deg,#153d2a,#0c261b);border-color:#4dc98d;color:#effff4}
+.eyCard:hover,.eyCard:focus-visible{background:linear-gradient(115deg,#21533a,#123322);border-color:#83f4b6}
+.eyCard .cardIcon,.veloCard .cardIcon{flex:0 0 76px;width:76px;height:48px;padding:5px;background:#071712;border-color:#4b8062}
+.eyCard .cardIcon img,.veloCard .cardIcon img{width:100%;height:100%;object-fit:contain}
+.eyCard .cardKicker,.eyCard .cardArrow{color:#81f4b4}.eyCard .cardText small{color:#b4ddc8}
+.veloCard{background:linear-gradient(115deg,#0a1d3a,#132b4e);border-color:#ff7f0090;color:#fff;min-height:90px}
+.veloCard:hover,.veloCard:focus-visible{background:linear-gradient(115deg,#142f56,#1b416e);border-color:#ff7f00}
+.veloCard .cardIcon{background:#fff;border-color:#ff7f00}
+.veloCard .cardKicker,.veloCard .cardArrow{color:#ff9b3b}.veloCard .cardText small{color:#d2e3f6}.veloCard .activeMark{color:#ffab58;border-color:#ff7f00;background:#ff7f0022}
+.btcCard{background:linear-gradient(115deg,#30200f,#19191b);border-color:#f7931a;min-height:96px;color:#fff}
+.btcCard:hover,.btcCard:focus-visible{background:linear-gradient(115deg,#422c14,#252224);border-color:#ffbd64}
+.btcCard .cardIcon{background:#f7931a;color:white;font-family:Georgia,serif;font-size:31px;border-color:#ffb34e;border-radius:50%;transform:rotate(10deg)}
+.btcCard .cardKicker,.btcCard .cardArrow{color:#ffb45b}.btcCard .cardText small{color:#ead1b0}.btcCard .activeMark{color:#ffb45b;border-color:#f7931a;background:#f7931a22}
+@media(max-width:480px){.eyCard .cardIcon,.veloCard .cardIcon{flex-basis:58px;width:58px;height:42px}.eyCard,.veloCard,.btcCard{gap:9px;padding:12px 10px}}
