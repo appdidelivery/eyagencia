@@ -29,10 +29,11 @@ export function creativeBrief({brandSlug,topic,concept='',date='',mode='social',
     :'Sophisticated ecommerce editorial still-life or human collaboration, deep teal/green, restrained peach and coral accents, luminous realistic objects, studio light and ample uncluttered space, not generic digital brains or flat abstract geometry.'
   return [
     'One PREMIUM high-end editorial commercial PHOTOGRAPH for '+brand+'. '+(mode==='blog-cover'?'Compose a horizontal 3:2 editorial hero, subject safely inside the central 16:9 crop.':'Compose for a portrait or square crop, keeping the focal subject inside the central safe area.'),
-    visualBriefForBrand(brandSlug,topic,mode),
-    visualBenchmark,
+    mode==='blog-cover'?'Real ecommerce workplace, people performing the concrete task in the article; no scales, legal symbols, decorative still life or generic metaphors.':visualBriefForBrand(brandSlug,topic,mode),
+    mode==='blog-cover'?'Deep teal, restrained coral, authentic editorial photography; topic first, aesthetic second.':visualBenchmark,
     'Specific article/post topic: '+String(topic).slice(0,180)+'.',
     'Creative concept: '+String(concept).slice(0,330)+'.',
+    mode==='blog-cover'?'Show the actual subject and action: rollback = restoring a previous ecommerce catalog version on a workstation; editorial QA = a human reviewing product content and sources. Distinct scenes for distinct articles.':'',
     visualNotes?'Creative references approved by the brand art director (STYLE only, do not copy existing artwork): '+visualNotes+'.':'',
     'A believable physical scene, premium authentic photographic lighting and coherent materials.',
     mode==='blog-cover'?'A distinct physical focal subject, naturally framed with balanced visual space; no title overlay. Photographic realism only, absolutely no illustration, vector or CGI.':'One distinct focal subject placed in the RIGHT THIRD of the frame; LEFT 60% quiet and DARK for large overlaid typography.',
@@ -101,14 +102,14 @@ async function models(){
   const list=await res.json()
   return Array.isArray(list?.data)?list.data:[]
 }
-async function visualReview(apiKey,buffer,topic,brandSlug,references,mode){
+async function visualReview(apiKey,buffer,topic,brandSlug,references,mode,concept=''){
   const preview=await sharp(buffer).rotate().resize(mode==='blog-cover'?780:520,520,{fit:'cover'}).jpeg({quality:72}).toBuffer()
   const parts=[
     {type:'text',text:[
       'Você é diretor de arte publicitário. Avalie a FOTO 1 (nova proposta) para a marca '+brandSlug,
-      'e tema '+String(topic).slice(0,180)+'. Se existir FOTO 2, ela é referência de ESTILO, não arte para copiar.',
+      'e tema '+String(topic).slice(0,180)+'. Resumo: '+String(concept).slice(0,260)+'. Se existir FOTO 2, ela é referência de ESTILO, não arte para copiar.',
       'Critérios: cena realista, coerência temática, refinamento fotográfico; reprove ilustração, vetor e CGI.',
-      mode==='blog-cover'?'Enquadramento editorial horizontal equilibrado, sem texto, marcas ou interfaces falsas.':'Protagonista à DIREITA, 60% à esquerda escuro e livre para título; sem texto, números, marcas, logos, watermarks ou interfaces falsas.',
+      mode==='blog-cover'?'Enquadramento editorial horizontal equilibrado. A ação concreta descrita no título e resumo precisa ser reconhecível; balanças, símbolos jurídicos, objetos decorativos ou metáforas genéricas sem a atividade específica são falha crítica. Sem texto, marcas ou interfaces falsas.':'Protagonista à DIREITA, 60% à esquerda escuro e livre para título; sem texto, números, marcas, logos, watermarks ou interfaces falsas.',
       mode==='blog-cover'?'Meta 65. Marque critical=true somente para ausência de fotografia realista, cena sem relação com o tema, marca falsa, texto enganoso, deformação grave ou conteúdo impróprio. Composição, estilo, iluminação e texto incidental neutro são observações. Retorne SOMENTE JSON {"critical":boolean,"score":numero_de_0_a_100,"issues":["observação"]}.':'Reprove colagens de objetos deformados e visual genérico. Retorne SOMENTE JSON {"approved":boolean,"score":numero_de_0_a_100,"issues":["problema concreto"]}. Aprovar somente com nota >= 70 e sem violação de posicionamento, texto indevido ou falsa marca.',
     ].join(' ')},
     {type:'image_url',image_url:{url:'data:image/jpeg;base64,'+preview.toString('base64')}},
@@ -174,7 +175,7 @@ export async function generateEditorialPhoto({brandSlug,topic,concept='',date=''
     if(typeof base64!=='string')throw Error('Imagem nao devolvida pelo modelo')
     const buffer=Buffer.from(base64,'base64')
     await technicalPhotoReview(buffer)
-    const verdict=await visualReview(apiKey,buffer,topic,brandSlug,references,mode)
+    const verdict=await visualReview(apiKey,buffer,topic,brandSlug,references,mode,concept)
     lastScore=verdict.score
     const sample={buffer,model:imageModel,prompt,score:verdict.score,attempts:attempt,maximumEstimatedImageCostUsd:Number(estimatedTotal.toFixed(3))}
     if(verdict.approved)return sample
