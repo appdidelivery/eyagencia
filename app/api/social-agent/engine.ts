@@ -162,14 +162,14 @@ async function createImage(brand: Brand, concept: string, day: string, topic: st
   const cta=mode==='motivation'?'COLOQUE EM PRÁTICA':brand.slug==='velo-delivery'?'MELHORE SUA OPERAÇÃO':'DESCUBRA COMO EVOLUIR'
   return premiumAsset(brand,day,topic,concept===topic?'':concept,cta,0,closing)
 }
-function publicJpeg(url: string) {
+function publicJpeg(url: string, portrait = true) {
   const parsed = new URL(url)
   if (parsed.protocol !== 'https:' || parsed.hostname !== 'cdn.sanity.io') {
     throw new Error('A mídia precisa estar hospedada no CDN público do Sanity.')
   }
   parsed.searchParams.set('fm', 'jpg')
   parsed.searchParams.set('w', '1080')
-  parsed.searchParams.set('h', '1080')
+  parsed.searchParams.set('h', portrait ? '1350' : '1080')
   parsed.searchParams.set('fit', 'crop')
   return parsed.toString()
 }
@@ -584,7 +584,7 @@ async function processBrand(brand: Brand, day: string, weekday: number): Promise
       } catch (error) {errors.push('Facebook: ' + (error instanceof Error ? error.message : 'falha'))}
     }
     const success = Boolean(facebookPostId || instagramPostId)
-    const status = errors.length ? (success ? 'partial' : 'failed') : 'published'
+    const status = !success ? 'failed' : errors.length ? 'partial' : 'published'
     await writeClient.patch(publicationId).set({
       status, errors, finishedAt: new Date().toISOString(),
     }).commit()
@@ -750,18 +750,20 @@ export async function runVeloBlogSocial() {
     if(!brand)return {enabled:true,day,results:[{brand:'Velo Delivery',status:'brand-unavailable'}]}
     const keys=credentials(brand)
     if(!keys)return {enabled:true,day,results:[{brand:brand.name,status:'credentials-missing'}]}
-    const already=await writeClient.fetch<string|null>(
-      '*[_id==$id][0]._id',{id:publicationId},
+    const already=await writeClient.fetch<{_rev:string;status?:string;attempts?:number;publishStartedAt?:string;instagramPostId?:string;facebookPostId?:string;sourceUrl?:string}|null>(
+      '*[_id==$id][0]{_rev,status,attempts,publishStartedAt,instagramPostId,facebookPostId,sourceUrl}',{id:publicationId},
     )
-    if(already)return {enabled:true,day,results:[{brand:brand.name,status:'already-processed'}]}
-    const reel=await runScheduledSophiaReel({day,weekday,publicationId,brand,keys,getPageToken:facebookPageToken})
+    const retry=Boolean(already?.status==='blocked' && already.sourceUrl && !already.publishStartedAt && !already.instagramPostId && !already.facebookPostId && Number(already.attempts||1)<2)
+    if(already&&!retry)return {enabled:true,day,results:[{brand:brand.name,status:'already-processed',detail:already.status||'unknown'}]}
+    const reel=retry?null:await runScheduledSophiaReel({day,weekday,publicationId,brand,keys,getPageToken:facebookPageToken})
     if(reel)return {enabled:true,day,results:[reel]}
     const posts=await veloBlogCandidates()
     let chosen:VeloBlogSource|null=null
     for(const post of posts){
+      if(retry && post.url!==already?.sourceUrl)continue
       const used=await writeClient.fetch<number>(
-        'count(*[_type=="socialPublication" && sourceUrl==$url && brandName==$brand])',
-        {url:post.url,brand:brand.name},
+        'count(*[_type=="socialPublication" && sourceUrl==$url && brandName==$brand && _id!=$id])',
+        {url:post.url,brand:brand.name,id:publicationId},
       )
       if(!used){chosen=post;break}
     }
@@ -773,7 +775,9 @@ export async function runVeloBlogSocial() {
       'Confira o artigo completo: '+article.url,'','#VeloDelivery #Delivery #Gestao',
     ].join('\n').slice(0,2100)
     try {
-      await writeClient.create({
+      if(retry&&already){
+        await writeClient.patch(publicationId).ifRevisionId(already._rev).set({status:'reserved',attempts:Number(already.attempts||1)+1,errors:[],lastRetryAt:new Date().toISOString()}).commit()
+      }else await writeClient.create({
         _id:publicationId,_type:'socialPublication',
         brandId:brand._id,brandName:brand.name,day,
         topic:article.title,status:'reserved',attempts:1,format:'carousel',
@@ -811,13 +815,13 @@ export async function runVeloBlogSocial() {
         }catch(e){errors.push('Facebook: '+(e instanceof Error?e.message:'unknown'))}
       }
       const success=Boolean(instagramPostId||facebookPostId)
-      const status=errors.length?(success?'partial':'failed'):'published'
+      const status=!success?'failed':errors.length?'partial':'published'
       await writeClient.patch(publicationId).set({
         status,errors,finishedAt:new Date().toISOString(),
       }).commit()
       console.info('[velo-blog-social] publishing',JSON.stringify({
         day,status,slides:slides.images.length,instagram:!!instagramPostId,
-        facebook:!!facebookPostId,errors:errors.length,
+        facebook:!!facebookPostId,instagramPostId,facebookPostId,errors:errors.length,
       }))
       return {enabled:true,day,results:[{brand:brand.name,status,
         detail:errors.join(' | ').slice(0,180)||undefined}]}
@@ -868,7 +872,7 @@ export async function runOneTimeSocialPilot() {
     const asset = await writeClient.assets.upload('image',imageBuffer,{
       filename:'velo-piloto-social-2026-10-28.png',contentType:'image/png',
     })
-    const imageUrl = publicJpeg(asset.url)
+    const imageUrl = publicJpeg(asset.url, false)
     await writeClient.patch(id).set({imageUrl,imageAssetId:asset._id}).commit()
     const errors: string[]=[]
     let facebookPostId: string | null=null
@@ -888,7 +892,7 @@ export async function runOneTimeSocialPilot() {
       errors.push('Instagram: '+(error instanceof Error?error.message:'erro'))
     }
     const success=Boolean(facebookPostId || instagramPostId)
-    const status=errors.length?(success?'partial':'failed'):'published'
+    const status=!success?'failed':errors.length?'partial':'published'
     await writeClient.patch(id).set({
       status,errors,finishedAt:new Date().toISOString(),
     }).commit()
