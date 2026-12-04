@@ -53,3 +53,11 @@ test('blog cover requires horizontal photographic composition',()=>{
  assert.match(prompt,/no illustration, vector or CGI/)
  assert.doesNotMatch(prompt,/LEFT 60%/)
 })
+
+
+test('blog cover prioritizes the actual task over generic metaphors',()=>{
+ const prompt=creativeBrief({brandSlug:'eyagencia',topic:'Rollback de catálogo',concept:'Restaurar uma versão anterior',mode:'blog-cover'})
+ assert.match(prompt,/no scales, legal symbols/)
+ assert.match(prompt,/restoring a previous ecommerce catalog version/)
+ assert.match(prompt,/topic first, aesthetic second/)
+})
