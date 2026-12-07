@@ -10,7 +10,7 @@ export async function GET(request:NextRequest) {
     request.headers.get('authorization')!=='Bearer '+process.env.CRON_SECRET)
     return NextResponse.json({ok:false,error:'Não autorizado.'},{status:401})
   try {
-    const result=await runIndustryNewsRadar()
+    const result=await runIndustryNewsRadar('eyagencia')
     console.info('[source-editorial-cron]',JSON.stringify({
       enabled:result.enabled,day:'day' in result?result.day:null,
       results:result.results.map(item=>({brand:item.brand,status:item.status,
