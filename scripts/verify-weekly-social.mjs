@@ -41,3 +41,15 @@ for(const slug of ['eyagencia','velo-delivery']){
   }
 }
 console.info('[weekly-social-selftest] EYAGENCIA authorial Mon/Thu/Fri; Velo original blog Tue/Sun; existing source-editorial Wed/Sat kept unchanged')
+
+// Each brand owns a separate scheduled execution, with the same editorial slots.
+assert.equal(schedule['/api/cron/velo-native-reposts'],'26 14,16 * * 3,6')
+assert.equal(schedule['/api/cron/velo-social-news'],'26 21,23 * * 6')
+for(const route of ['native-reposts','social-news','velo-native-reposts','velo-social-news']){
+ const body=readFileSync(new URL('../app/api/cron/'+route+'/route.ts',import.meta.url),'utf8')
+ assert.ok(body.includes("runIndustryNewsRadar('"+(route.startsWith('velo-')?'velo-delivery':'eyagencia')+"')"))
+}
+const story=readFileSync(new URL('../app/api/social-agent/motivationStories.ts',import.meta.url),'utf8')
+assert.ok(story.includes("weekday==='Mon'?1:3"))
+assert.ok(story.includes("'social-blog-velo-delivery-'"))
+assert.ok(story.includes("if(!post?.instagramPostId||!post.topic)"))
