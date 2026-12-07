@@ -2,31 +2,30 @@ import {request} from "node:https";
 import {Resolver} from "node:dns/promises";
 import {checkServerIdentity} from "node:tls";
 import {publicSite,interpretAudit,type Brand} from "./prospecting";
-import {isPublicIPv4,hostOf,candidatesFromOsm,officialEmails,businessMentioned,type Candidate,type VerifiedCandidate} from "./prospect-agent-model";
+import {isPublicIPv4,hostOf,candidatesFromOsm,discoveryQuery,officialEmails,businessMentioned,type Candidate,type VerifiedCandidate} from "./prospect-agent-model";
 
 const USER_AGENT="EYAGENCIA-ProspectAgent/1.0 (+https://eyagencia.com.br/)";
 const MAX_HTML=512*1024;
-const bbox="-27.80,-48.80,-27.35,-48.35";
 export async function discover(brand:Brand){
- const selector=brand==="VELO"?'["amenity"~"^(restaurant|fast_food|cafe)$"]':'["shop"~"^(clothes|furniture|beauty|hairdresser|bakery|gift|optician|florist|sports)$"]';
- // Use explicit indexed tag keys rather than a regex over every tag key.
- const query='[out:json][timeout:20];(nwr'+selector+'["name"]["website"~"^https://"]('+bbox+');nwr'+selector+'["name"]["contact:website"~"^https://"]('+bbox+'););out tags 80;';
+ const {tile,query}=discoveryQuery(brand,Math.floor(Date.now()/86400000));
  const endpoints=["https://overpass.private.coffee/api/interpreter","https://overpass-api.de/api/interpreter","https://maps.mail.ru/osm/tools/overpass/api/interpreter"];
  for(const endpoint of endpoints){
   const provider=new URL(endpoint).hostname;
   try{
-   const res=await fetch(endpoint+"?"+new URLSearchParams({data:query}),{headers:{"User-Agent":USER_AGENT,Accept:"application/json"},redirect:"error",cache:"no-store",signal:AbortSignal.timeout(30000)});
+   const res=await fetch(endpoint+"?"+new URLSearchParams({data:query}),{headers:{"User-Agent":USER_AGENT,Accept:"application/json"},redirect:"error",cache:"no-store",signal:AbortSignal.timeout(20000)});
    if(res.status===429)throw Error("discovery_rate_limited");
    if(!res.ok){
     console.warn("[prospect-discovery]",{brand,provider,status:res.status});
     if(res.status>=500)continue;
     throw Error("discovery_request_rejected");
    }
+   const type=res.headers.get("content-type")||"";
+   if(!/application\/json/i.test(type)){console.warn("[prospect-discovery]",{brand,provider,tile,reason:"non_json_response"});continue;}
    const raw=await res.text();if(raw.length>2_000_000)throw Error("discovery_size");
    const data=JSON.parse(raw);
    if(!Array.isArray(data?.elements)||data?.remark){console.warn("[prospect-discovery]",{brand,provider,reason:"incomplete_response"});continue;}
    const candidates=candidatesFromOsm(data,brand);
-   console.info("[prospect-discovery]",{brand,provider,count:candidates.length});
+   console.info("[prospect-discovery]",{brand,provider,tile,count:candidates.length});
    return candidates;
   }catch(e){
    if(e instanceof Error&&["discovery_rate_limited","discovery_size","discovery_request_rejected"].includes(e.message))throw e;
