@@ -63,13 +63,17 @@ async function ready(containerId:string,token:string){
   throw Error('meta_story_not_ready')
 }
 async function publishBrandStory(brand:BrandSlug,day:string,weekday:string):Promise<Outcome>{
-  const id='social-'+brand+'-'+day
+  // Velo feed posts on Sunday and Tuesday; Monday/Friday Stories link
+  // to the immediately preceding scheduled article, not a nonexistent same-day post.
+  const feedDate=new Date(day+'T12:00:00Z')
+  if(brand==='velo-delivery')feedDate.setUTCDate(feedDate.getUTCDate()-(weekday==='Mon'?1:3))
+  const id=brand==='velo-delivery'?'social-blog-velo-delivery-'+feedDate.toISOString().slice(0,10):'social-'+brand+'-'+day
   const post=await writeClient.fetch<PublishedFeed|null>(
     '*[_type=="socialPublication"&&_id==$id][0]'+
     '{_id,_rev,topic,instagramPostId,storyStatus,storyAttempts,storyPublishStartedAt}',
     {id},
   )
-  // The Monday/Friday feed must exist. Never publish a disconnected Story.
+  // The linked feed must have a confirmed Instagram ID.
   if(!post?.instagramPostId||!post.topic)return {brand,status:'feed_not_ready'}
   if(post.storyStatus==='published'||post.storyStatus==='verification_required'||
       post.storyStatus==='preparing'||post.storyStatus==='publishing')

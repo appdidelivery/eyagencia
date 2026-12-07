@@ -48,6 +48,14 @@
     {
       "path": "/api/cron/consumer-social",
       "schedule": "0 10,11,22 * * *"
+    },
+    {
+      "path": "/api/cron/velo-native-reposts",
+      "schedule": "26 14,16 * * 3,6"
+    },
+    {
+      "path": "/api/cron/velo-social-news",
+      "schedule": "26 21,23 * * 6"
     }
   ]
 }
