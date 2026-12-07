@@ -169,6 +169,6 @@ export async function reusableGoogleBusinessGrant(){
  if(!response.ok)return null
  const data=await response.json()
  if(typeof data.access_token!=='string')return null
- if(typeof data.scope==='string'&&!data.scope.split(/\\s+/).includes('https://www.googleapis.com/auth/business.manage'))return null
+ if(typeof data.scope==='string'&&!data.scope.split(/\s+/).includes('https://www.googleapis.com/auth/business.manage'))return null
  return {active:session.accessToken,renewed:data.access_token as string,refresh:session.refreshToken}
 }
