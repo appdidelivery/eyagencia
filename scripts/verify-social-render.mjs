@@ -1,4 +1,4 @@
-import {makeSocialSvg,verifySocialVisual} from './social-media-render.mjs'
+import {makeSocialSvg,verifySocialVisual,rasterizeSocialSvg} from './social-media-render.mjs'
 import sharp from 'sharp'
 
 const pkg={title:'IA no e-commerce: métricas e testes de conversão',sourceSlug:'ia-metricas'}
@@ -8,7 +8,7 @@ const checks=[
 ]
 for(const test of checks){
   const xml=makeSocialSvg(pkg,test.frame,test.name,0,4)
-  const png=await sharp(Buffer.from(xml)).png().toBuffer()
+  const png=rasterizeSocialSvg(xml,test.size[0],test.size[1])
   const metadata=await sharp(png).metadata()
   if(png.subarray(0,8).toString('hex')!=='89504e470d0a1a0a'||
      metadata.width!==test.size[0]||metadata.height!==test.size[1])throw new Error('Invalid '+test.name+' output')
@@ -21,7 +21,7 @@ const covers=Array.from({length:4},(_,i)=>
 if(new Set(covers).size!==4)throw Error('Repeated carousel composition')
 const photoLayer=makeSocialSvg(pkg,{kind:'cover',title:'Marketing com foco no cliente'},
  'carousel',0,8,true)
-const layerPng=await sharp(Buffer.from(photoLayer)).png().toBuffer()
+const layerPng=rasterizeSocialSvg(photoLayer,1080,1350)
 const samplePhoto=await sharp({create:{width:1080,height:1350,channels:3,
  background:{r:39,g:60,b:65}}}).png().toBuffer()
 const composed=await sharp(samplePhoto).composite([{input:layerPng}]).png().toBuffer()
@@ -44,7 +44,7 @@ for(const kind of ['carousel','story']){
   const height=kind==='story'?1920:1350
   const frame={kind:'cover',title:'Dados reais',text:'Confira o artigo completo.'}
   const base=await sharp({create:{width:1080,height,channels:3,background:'#ffffff'}}).png().toBuffer()
-  const render=async layer=>sharp(Buffer.from(makeSocialSvg(pkg,frame,kind,0,8,true,layer))).png().toBuffer()
+  const render=async layer=>rasterizeSocialSvg(makeSocialSvg(pkg,frame,kind,0,8,true,layer),1080,height)
   const compose=async layer=>sharp(base).composite([{input:await render(layer)}]).png().toBuffer()
   const mask=await render('headline-mask')
   const background=await compose('background')

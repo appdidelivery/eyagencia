@@ -5,6 +5,9 @@ const nextConfig: NextConfig = {
   outputFileTracingIncludes: {
     // Bundle the exact user-supplied Velo mark and font glyphs in functions
     // that render the cover. Static /public URLs alone are not sufficient.
+    '/api/cron/social-assets': [
+      './node_modules/@expo-google-fonts/noto-sans/**/*.ttf',
+    ],
     '/api/cron/social-agent': [
       './node_modules/@expo-google-fonts/noto-sans/**/*.ttf',
       './public/brand/velo-delivery-official.png',

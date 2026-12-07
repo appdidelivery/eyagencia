@@ -1,5 +1,20 @@
 import {premiumComposition,ART_DIRECTION_VERSION} from './premium-social-scene.mjs'
 import {generateEditorialPhoto} from './creative-studio.mjs'
+import {existsSync} from 'node:fs'
+import {join} from 'node:path'
+import {Resvg} from '@resvg/resvg-js'
+
+// Use the same bundled font for the visible art, baseline and glyph mask.
+// Never depend on Fontconfig or fonts installed on the serverless host.
+export function rasterizeSocialSvg(svg,width,height){
+  const root=join(process.cwd(),'node_modules','@expo-google-fonts','noto-sans')
+  const fontFiles=[join(root,'400Regular','NotoSans_400Regular.ttf'),join(root,'700Bold','NotoSans_700Bold.ttf')]
+  if(!fontFiles.every(file=>existsSync(file)))throw Error('Social visual bundled font unavailable')
+  const explicit=svg.replace(/font-family="(?:Arial,DejaVu Sans,sans-serif|Arial,sans-serif)"/g,'font-family="Noto Sans"')
+  const image=new Resvg(explicit,{font:{fontFiles,loadSystemFonts:false,defaultFontFamily:'Noto Sans'},textRendering:2}).render()
+  if(image.width!==width||image.height!==height)throw Error('Social visual dimensions failed QA')
+  return Buffer.from(image.asPng())
+}
 const VERSION='premium-gpt-image-v4'
 const API='v2026-07-01'
 function settings(){
@@ -241,11 +256,13 @@ export async function renderPendingSocialMedia({maxPackages=1,premiumRenderer}={
       }
       // Prevent concurrent mutable edits and preserve existing art if someone has already rendered.
       const imageRecords=[]
-      const frames=[...carousel.map((frame,index)=>({frame,index,kind:'carousel',total:carousel.length})),
-        ...stories.map((frame,index)=>({frame,index,kind:'story',total:stories.length}))]
+      // Validate the deterministic Stories before requesting any premium carousel slides.
+      const frames=[...stories.map((frame,index)=>({frame,index,kind:'story',total:stories.length})),
+        ...carousel.map((frame,index)=>({frame,index,kind:'carousel',total:carousel.length}))]
       // Keep concurrency low to respect the Sanity upload API and avoid bursts of RAM use.
-      for(let i=0;i<frames.length;i+=3){
-        const batch=frames.slice(i,i+3)
+      for(const group of [frames.filter(f=>f.kind==='story'),frames.filter(f=>f.kind==='carousel')]){
+      for(let i=0;i<group.length;i+=3){
+        const batch=group.slice(i,i+3)
         const media=await Promise.all(batch.map(async ({frame,index,kind,total})=>{
           let png
           if(kind==='carousel'){
@@ -262,15 +279,15 @@ export async function renderPendingSocialMedia({maxPackages=1,premiumRenderer}={
           const withPhoto=Boolean(picture)
           const svg=makeSocialSvg(pkg,frame,kind,index,total,withPhoto)
           const size=kind==='story'?[1080,1920]:[1080,1350]
-          const overlay=await sharp(Buffer.from(svg)).resize(size[0],size[1]).png({compressionLevel:8}).toBuffer()
+          const overlay=rasterizeSocialSvg(svg,size[0],size[1])
           // Reuse the exact resized photo for both comparisons.
           const base=withPhoto?await sharp(picture).rotate().resize(size[0],size[1],{fit:'cover',position:'attention'}).png().toBuffer():null
           const compose=async layer=>base
             ?sharp(base).composite([{input:layer,top:0,left:0}]).png({compressionLevel:8}).toBuffer()
             :layer
           png=await compose(overlay)
-          const backgroundLayer=await sharp(Buffer.from(makeSocialSvg(pkg,frame,kind,index,total,withPhoto,'background'))).png().toBuffer()
-          const mask=await sharp(Buffer.from(makeSocialSvg(pkg,frame,kind,index,total,withPhoto,'headline-mask'))).png().toBuffer()
+          const backgroundLayer=rasterizeSocialSvg(makeSocialSvg(pkg,frame,kind,index,total,withPhoto,'background'),size[0],size[1])
+          const mask=rasterizeSocialSvg(makeSocialSvg(pkg,frame,kind,index,total,withPhoto,'headline-mask'),size[0],size[1])
           await verifySocialVisual(png,kind,mask,await compose(backgroundLayer))
           }
           const name='eyagencia-social-'+String(pkg.sourceSlug||'blog').replace(/[^a-z0-9-]/g,'').slice(0,50)+'-'+kind+'-'+String(index+1)+'.png'
@@ -285,6 +302,7 @@ export async function renderPendingSocialMedia({maxPackages=1,premiumRenderer}={
           }
         }))
         imageRecords.push(...media)
+      }
       }
       const carouselMedia=imageRecords.filter(x=>x.kind==='carousel').sort((a,b)=>a.index-b.index)
       const storyMedia=imageRecords.filter(x=>x.kind==='story').sort((a,b)=>a.index-b.index)
