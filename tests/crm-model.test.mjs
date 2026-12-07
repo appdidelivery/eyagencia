@@ -116,7 +116,7 @@ test("seleção de texto ignora anexos e prefere texto simples; HTML nunca rende
  assert.equal(mailHtmlText("<head><style>hidden</style></head><p>Olá &amp; tchau</p><script>evil()</script><img src='https://tracker.example/a'>"),"Olá & tchau");
 });
 
-import {isPublicIPv4,officialEmails,businessMentioned,candidatesFromOsm,sameBusiness,prospectDraft} from "../app/lib/prospect-agent-model.ts";
+import {isPublicIPv4,officialEmails,businessMentioned,candidatesFromOsm,discoveryQuery,sameBusiness,prospectDraft} from "../app/lib/prospect-agent-model.ts";
 test("agente bloqueia IPs internos e reservados; só confirma e-mail funcional publicado no domínio",()=>{
  for(const ip of ["127.0.0.1","10.1.2.3","169.254.169.254","172.16.0.1","192.168.1.1","100.64.0.1","198.18.0.1","192.0.2.1","203.0.113.1","224.0.0.1","::1"])assert.equal(isPublicIPv4(ip),false);
  assert.equal(isPublicIPv4("8.8.8.8"),true);
@@ -150,4 +150,15 @@ test("SDR só contata caixa comercial oficial e reserva por domínio",()=>{
  assert.equal(outreachRecipient("pessoa@loja.com.br","https://loja.com.br/"),false);
  assert.equal(outreachRecipient("contato@outro.com.br","https://loja.com.br/"),false);
  assert.equal(outreachKey("https://www.loja.com.br/"),outreachKey("https://loja.com.br/contato"));
+});
+
+// Discovery query remains within the original area and rotates deterministically.
+test("SDR: bounded geographic cells and distinct brand filters",()=>{
+ const cells=Array.from({length:6},(_,i)=>discoveryQuery("VELO",i));
+ assert.equal(new Set(cells.map(c=>c.bbox)).size,6);
+ assert.equal(discoveryQuery("VELO",6).bbox,cells[0].bbox);
+ assert.match(cells[0].query,/\[timeout:12\]/);
+ assert.match(cells[0].query,/restaurant\|fast_food\|cafe/);
+ assert.match(discoveryQuery("EYAGENCIA",0).query,/clothes\|furniture/);
+ assert.match(cells[0].query,/out tags 80/);
 });
