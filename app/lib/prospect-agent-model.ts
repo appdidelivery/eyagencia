@@ -10,6 +10,18 @@ export function isPublicIPv4(ip:string){
  const [a,b,c]=p;
  return !(a===0||a===10||a===127||a>=224||a===100&&b>=64&&b<=127||a===169&&b===254||a===172&&b>=16&&b<=31||a===192&&(b===0||b===168||b===88&&c===99)||a===198&&(b===18||b===19||b===51&&c===100)||a===203&&b===0&&c===113);
 }
+// Rotate through six smaller cells of the existing coverage area. One cell per
+// daily run keeps requests bounded without permanently excluding any cell.
+export function discoveryQuery(brand:Brand,day:number){
+ const tile=((Math.floor(day)%6)+6)%6;
+ const row=Math.floor(tile/3),col=tile%3;
+ const south=-27.80+row*.225,north=south+.225;
+ const west=-48.80+col*.15,east=west+.15;
+ const bbox=[south,west,north,east].map(n=>n.toFixed(3)).join(",");
+ const selector=brand==="VELO"?'["amenity"~"^(restaurant|fast_food|cafe)$"]':'["shop"~"^(clothes|furniture|beauty|hairdresser|bakery|gift|optician|florist|sports)$"]';
+ const query='[out:json][timeout:12];(nwr'+selector+'["name"]["website"~"^https://"]('+bbox+');nwr'+selector+'["name"]["contact:website"~"^https://"]('+bbox+'););out tags 80;';
+ return {tile,bbox,query};
+}
 export function candidatesFromOsm(data:unknown,brand:Brand):Candidate[]{
  const elements=(data as {elements?:unknown[]})?.elements;if(!Array.isArray(elements))return [];
  const result:Candidate[]=[];const seen=new Set<string>();
