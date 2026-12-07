@@ -284,18 +284,18 @@ export async function inspectIndustrySources() {
   return rows
 }
 
-export async function runIndustryNewsRadar() {
+export async function runIndustryNewsRadar(onlyBrand:BrandKey) {
   // Replaces the manual repost queue with original source-based commentary.
   // Never tries to call Instagram's unsupported native Repost action.
   if(process.env.VERCEL_ENV!=='production' ||
      process.env.NATIVE_REPOST_RADAR_ENABLED!=='true')return {enabled:false,results:[] as Result[]}
   const slot=editorialSlot()
   if(!slot)return {enabled:true,results:[] as Result[],status:'not_scheduled'}
-  if(!process.env.SANITY_API_WRITE_TOKEN)return {enabled:true,results:[{brand:'eyagencia' as BrandKey,status:'sanity_missing'}]}
+  if(!process.env.SANITY_API_WRITE_TOKEN)return {enabled:true,results:[{brand:onlyBrand,status:'sanity_missing'}]}
   const today=brazilDate()
   const week=brazilWeek(today)
   const results:Result[]=[]
-  for(const brand of ['eyagencia','velo-delivery'] as BrandKey[]) {
+  for(const brand of [onlyBrand]) {
     const weekCount=await writeClient.fetch<number>(
       'count(*[_type=="socialNewsPost" && brand==$brand && day >= $week && '+
       'status in ["reserved","generating","publishing","published","partial","verification_required"]])',
@@ -305,10 +305,10 @@ export async function runIndustryNewsRadar() {
     const since = new Date(today + 'T03:00:00.000Z').toISOString()
     const until = new Date(Date.parse(since) + 86400000).toISOString()
     const alreadyInFeed = await writeClient.fetch<number>(
-      'count(*[(_type == "socialPackage" && defined(instagramCarouselPostId) && ' +
+      'count(*[($isEy && _type == "socialPackage" && defined(instagramCarouselPostId) && ' +
       'publishedAt >= $since && publishedAt < $until) || ' +
-      '(_type == "socialPublication" && brandName == "EyAgencia" && day == $day && defined(instagramPostId))])',
-      {since, until, day: today},
+      '(_type == "socialPublication" && brandName == $brandName && day == $day && defined(instagramPostId))])',
+      {since, until, day: today, isEy:brand==='eyagencia',brandName:brand==='eyagencia'?'EyAgencia':'Velo Delivery'},
     )
     if (alreadyInFeed) {
       results.push({brand, status:'daily_limit_reached'})
