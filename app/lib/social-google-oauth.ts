@@ -2,8 +2,8 @@ import {createHash,createHmac,randomBytes,timingSafeEqual} from 'node:crypto'
 import {cookies} from 'next/headers'
 import {NextResponse} from 'next/server'
 import {getCrmUser} from './crm-google-session'
-import {googleClientId,googleClientSecret,GOOGLE_REPUTATION_REDIRECT_URI} from './reputation-google-session'
-import {isBrand,isSocialBrand,isChannel,discoverBinding,discoverPortfolio,bindingStatus,saveBinding,disconnectBinding,googleJson} from './social-google-binding'
+import {googleClientId,googleClientSecret,GOOGLE_REPUTATION_REDIRECT_URI,reusableGoogleBusinessGrant} from './reputation-google-session'
+import {isBrand,isSocialBrand,isChannel,discoverBinding,discoverPortfolio,bindingStatus,saveBinding,disconnectBinding,googleJson,type Channel} from './social-google-binding'
 const origin='https://www.eyagencia.com.br',cookie='__Host-ey_social_oauth'
 const opts={httpOnly:true,secure:true,sameSite:'lax' as const,path:'/'}
 const result=(status:string)=>NextResponse.redirect(origin+'/admin/social/google?status='+encodeURIComponent(status),303)
@@ -21,13 +21,27 @@ export async function diagnosticEvidence(sub:string){
   return {brand:data.brand,channel:data.channel}
  }catch{return null}
 }
+async function persistPortfolio(matches:Awaited<ReturnType<typeof discoverPortfolio>>,channel:Channel,access:string,refresh:string){
+ if(!matches.length)return 'no_matching_profiles'
+ let connected=0,blocked=0
+ for(const match of matches){
+  try{
+   const existing=await bindingStatus(match.brand,channel)
+   if(existing&&existing.target!==match.target){blocked++;continue}
+   if(channel==='gbp')await googleJson('https://mybusiness.googleapis.com/v4/'+match.target+'/localPosts?pageSize=1',access)
+   await saveBinding(match.brand,channel,match.target,match.label,refresh)
+   connected++
+  }catch{blocked++}
+ }
+ return connected?(blocked?'portfolio_partial':'portfolio_connected'):'portfolio_blocked'
+}
 export const isSocialState=(state:string|null)=>Boolean(state?.startsWith('social.'))
 export async function beginSocialOAuth(request:Request){
  const user=await getCrmUser();if(!user)return NextResponse.redirect(origin+'/admin',303)
  if(process.env.VERCEL_ENV!=='production')return result('production_only')
  const form=await request.formData(),brand=form.get('brand'),channel=form.get('channel')
  if(request.headers.get('origin')!==origin)return result('invalid_origin')
- const portfolio=form.get('action')==='portfolio'
+ const portfolio=form.get('action')==='portfolio'||form.get('action')==='portfolio_other'
  if(!isChannel(channel)||(!portfolio&&(!isSocialBrand(brand)||(channel==='gbp'&&!isBrand(brand)))))return result('invalid')
  if(form.get('action')==='disconnect'){
   if(form.get('confirm')!=='yes')return result('consent_required')
@@ -37,6 +51,23 @@ export async function beginSocialOAuth(request:Request){
  if(form.get('consent')!=='yes')return result('consent_required')
  const diagnostic=!portfolio&&form.get('action')==='diagnostic'
  if(!diagnostic&&process.env.SOCIAL_GOOGLE_BINDINGS_ENABLED!=='true')return result('binding_disabled')
+ if(portfolio&&channel==='gbp'&&form.get('action')!=='portfolio_other'){
+  // Do not trust a refresh token inherited from a different browser login.
+  // Both the still-valid browser access token and refreshed token must
+  // independently identify the exact same destination before reusing it.
+  let reusable:null|{matches:Awaited<ReturnType<typeof discoverPortfolio>>;access:string;refresh:string}=null
+  try{
+   const grant=await reusableGoogleBusinessGrant()
+   if(grant){
+    const [active,renewed]=await Promise.all([discoverPortfolio('gbp',grant.active),discoverPortfolio('gbp',grant.renewed)])
+    const matches=renewed.filter(m=>active.some(a=>a.brand===m.brand&&a.target===m.target))
+    const pending=[]
+    for(const m of matches){if(!await bindingStatus(m.brand,'gbp'))pending.push(m)}
+    if(pending.length)reusable={matches:pending,access:grant.renewed,refresh:grant.refresh}
+   }
+  }catch{/* Fall back to explicit Google consent; do not log token contents. */}
+  if(reusable)return result(await persistPortfolio(reusable.matches,'gbp',reusable.access,reusable.refresh))
+ }
  const state='social.'+randomBytes(32).toString('base64url'),verifier=randomBytes(48).toString('base64url')
  const jar=await cookies()
  jar.set(cookie,JSON.stringify({state,verifier,brand:portfolio?null:brand,channel,portfolio,diagnostic,sub:user.sub}),{...opts,maxAge:600})
@@ -69,18 +100,7 @@ export async function finishSocialOAuth(request:Request){
   if(s.portfolio===true){
    if(process.env.SOCIAL_GOOGLE_BINDINGS_ENABLED!=='true')return result('binding_disabled')
    const matches=await discoverPortfolio(s.channel,data.access_token)
-   if(!matches.length)return result('no_matching_profiles')
-   let connected=0,blocked=0
-   for(const match of matches){
-    try{
-     const existing=await bindingStatus(match.brand,s.channel)
-     if(existing){if(existing.target!==match.target){blocked++;continue}connected++;continue}
-     if(s.channel==='gbp')await googleJson('https://mybusiness.googleapis.com/v4/'+match.target+'/localPosts?pageSize=1',data.access_token)
-     await saveBinding(match.brand,s.channel,match.target,match.label,data.refresh_token)
-     connected++
-    }catch{blocked++}
-   }
-   return result(connected?(blocked?'portfolio_partial':'portfolio_connected'):'portfolio_blocked')
+   return result(await persistPortfolio(matches,s.channel,data.access_token,data.refresh_token))
   }
   const b=await discoverBinding(s.brand,s.channel,data.access_token)
   if(s.channel==='gbp')await googleJson('https://mybusiness.googleapis.com/v4/'+b.target+'/localPosts?pageSize=1',data.access_token)
