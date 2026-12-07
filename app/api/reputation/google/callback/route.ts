@@ -9,6 +9,8 @@ import {
   validateGoogleOAuthState,
 } from "@/app/lib/reputation-google-session";
 
+// The portfolio flow can enumerate multiple authorized business accounts.
+export const maxDuration=300;
 export async function GET(request: Request) {
   const requestUrl = new URL(request.url);
   const code = requestUrl.searchParams.get("code");
