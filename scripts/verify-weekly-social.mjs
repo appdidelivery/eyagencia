@@ -53,3 +53,11 @@ const story=readFileSync(new URL('../app/api/social-agent/motivationStories.ts',
 assert.ok(story.includes("weekday==='Mon'?1:3"))
 assert.ok(story.includes("'social-blog-velo-delivery-'"))
 assert.ok(story.includes("if(!post?.instagramPostId||!post.topic)"))
+
+// Canonical production domain redirects apex to www; POST must accept the
+// browser's exact canonical origin without weakening CSRF or OAuth PKCE.
+for(const file of ['app/lib/social-google-oauth.ts','app/api/admin/social/google-publish/route.ts']){
+ const body=readFileSync(new URL('../'+file,import.meta.url),'utf8')
+ assert.ok(body.includes("const origin='https://www.eyagencia.com.br'"))
+ assert.ok(body.includes("request.headers.get('origin')!==origin"))
+}

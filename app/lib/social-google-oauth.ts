@@ -4,7 +4,7 @@ import {NextResponse} from 'next/server'
 import {getCrmUser} from './crm-google-session'
 import {googleClientId,googleClientSecret,GOOGLE_REPUTATION_REDIRECT_URI} from './reputation-google-session'
 import {isBrand,isChannel,discoverBinding,saveBinding,disconnectBinding,googleJson} from './social-google-binding'
-const origin='https://eyagencia.com.br',cookie='__Host-ey_social_oauth'
+const origin='https://www.eyagencia.com.br',cookie='__Host-ey_social_oauth'
 const opts={httpOnly:true,secure:true,sameSite:'lax' as const,path:'/'}
 const result=(status:string)=>NextResponse.redirect(origin+'/admin/social/google?status='+encodeURIComponent(status),303)
 const evidenceCookie='__Host-ey_social_diagnostic'
@@ -26,7 +26,8 @@ export async function beginSocialOAuth(request:Request){
  const user=await getCrmUser();if(!user)return NextResponse.redirect(origin+'/admin',303)
  if(process.env.VERCEL_ENV!=='production')return result('production_only')
  const form=await request.formData(),brand=form.get('brand'),channel=form.get('channel')
- if(request.headers.get('origin')!==origin||!isBrand(brand)||!isChannel(channel))return result('invalid')
+ if(request.headers.get('origin')!==origin)return result('invalid_origin')
+ if(!isBrand(brand)||!isChannel(channel))return result('invalid')
  if(form.get('action')==='disconnect'){
   if(form.get('confirm')!=='yes')return result('consent_required')
   try{await disconnectBinding(brand,channel);return result('disconnected')}catch{return result('connection_failed')}

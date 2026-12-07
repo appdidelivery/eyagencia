@@ -5,7 +5,7 @@ import {publishGoogleBusiness} from '@/app/api/social-agent/googleBusinessCrossp
 export const dynamic='force-dynamic'
 export const runtime='nodejs'
 export const maxDuration=300
-const origin='https://eyagencia.com.br'
+const origin='https://www.eyagencia.com.br'
 export async function POST(request:Request){
  const user=await getCrmUser()
  if(!user||request.headers.get('origin')!==origin||process.env.VERCEL_ENV!=='production')return NextResponse.json({error:'not_authorized'},{status:403})
