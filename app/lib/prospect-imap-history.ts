@@ -5,6 +5,7 @@ type Envelope={from?:Address[];sender?:Address[];replyTo?:Address[];to?:Address[
 type Snapshot={messages?:number;uidNext?:number;uidValidity?:bigint};
 export type HistoryClient={
  mailboxOpen(path:string,options:{readOnly:true}):Promise<unknown>;
+ mailboxClose?():Promise<boolean>;
  search(query:SearchQuery,options:{uid:boolean}):Promise<number[]|false|undefined>;
  list():Promise<Array<{specialUse?:string;path:string;name?:string;flags?:Set<string>}>>;
  status?(path:string,query:{messages:true;uidNext:true;uidValidity:true}):Promise<Snapshot|false>;
@@ -24,15 +25,28 @@ function matches(address:Address,domain:string){
  const host=value?.slice(value.lastIndexOf("@")+1).replace(/\.$/,"");
  return Boolean(host&&(host===domain||host.endsWith("."+domain)));
 }
+// STATUS on an already-selected mailbox is not supported reliably by every
+// server. When needed, close the read-only selection and issue a fresh
+// EXAMINE. Never trust a cached selection or an incomplete snapshot.
+async function folderSnapshot(client:HistoryClient,path:string):Promise<Snapshot|false>{
+ if(client.status){
+  try{const value=await client.status(path,fields);if(snapshotOk(value))return value;}catch{/* try a fresh EXAMINE */}
+ }
+ if(!client.mailboxClose)return false;
+ if(!await client.mailboxClose())return false;
+ const selected=await client.mailboxOpen(path,{readOnly:true}) as {exists?:number;uidNext?:number;uidValidity?:bigint}|undefined;
+ const value={messages:selected?.exists,uidNext:selected?.uidNext,uidValidity:selected?.uidValidity};
+ return snapshotOk(value)?value:false;
+}
 async function lookup(client:HistoryClient,path:string,query:SearchQuery,domain:string,classify:(e:unknown)=>string):Promise<boolean|string>{
  let firstIssue="mail_history_unavailable";
  try{const result=await client.search(query,{uid:true});if(Array.isArray(result))return result.length>0;}catch(e){firstIssue=classify(e);}
  // Only existence matters. Some providers reject UID SEARCH but accept SEARCH.
  try{const result=await client.search(query,{uid:false});if(Array.isArray(result))return result.length>0;}catch{/* preserve first classified failure */}
- if(!client.status||!client.fetch)return firstIssue;
+ if((!client.status&&!client.mailboxClose)||!client.fetch)return firstIssue;
  // Last resort: scan only envelope metadata, never message bodies. A partial
  // or changing snapshot must never be treated as absence of correspondence.
- const before=await client.status(path,fields);
+ const before=await folderSnapshot(client,path);
  if(!snapshotOk(before)||before.messages>MAX_ENVELOPES)return "histórico fora do limite de verificação";
  let count=0,lastUid=0;
  if(before.messages&&before.uidNext<=1)return "estado da pasta inconsistente";
@@ -43,7 +57,7 @@ async function lookup(client:HistoryClient,path:string,query:SearchQuery,domain:
   const parties="from" in query?[...(env.from??[]),...(env.sender??[]),...(env.replyTo??[])]:[...(env.to??[]),...(env.cc??[]),...(env.bcc??[])];
   if(parties.some(a=>matches(a,domain)))return true;
  }
- const after=await client.status(path,fields);
+ const after=await folderSnapshot(client,path);
  if(!snapshotOk(after)||count!==before.messages||after.messages!==before.messages||after.uidNext!==before.uidNext||after.uidValidity!==before.uidValidity)return "a pasta mudou ou a leitura ficou incompleta";
  return false;
 }
