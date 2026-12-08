@@ -1,9 +1,9 @@
-import {createHash,createHmac,randomBytes,timingSafeEqual} from 'node:crypto'
+import {createHash,createHmac,createCipheriv,createDecipheriv,randomBytes,timingSafeEqual} from 'node:crypto'
 import {cookies} from 'next/headers'
 import {NextResponse} from 'next/server'
 import {getCrmUser} from './crm-google-session'
 import {googleClientId,googleClientSecret,GOOGLE_REPUTATION_REDIRECT_URI,reusableGoogleBusinessGrant} from './reputation-google-session'
-import {isBrand,isSocialBrand,isChannel,discoverBinding,discoverPortfolio,bindingStatus,saveBinding,disconnectBinding,googleJson,type Channel} from './social-google-binding'
+import {isBrand,isSocialBrand,isChannel,discoverBinding,discoverPortfolio,bindingStatus,saveBinding,disconnectBinding,googleJson,youtubeBrands,type Channel} from './social-google-binding'
 const origin='https://www.eyagencia.com.br',cookie='__Host-ey_social_oauth'
 const opts={httpOnly:true,secure:true,sameSite:'lax' as const,path:'/'}
 const result=(status:string)=>NextResponse.redirect(origin+'/admin/social/google?status='+encodeURIComponent(status),303)
@@ -35,12 +35,78 @@ async function persistPortfolio(matches:Awaited<ReturnType<typeof discoverPortfo
  }
  return connected?(blocked?'portfolio_partial':'portfolio_connected'):'portfolio_blocked'
 }
+// A short-lived encrypted grant allows an administrator to explicitly map the
+// authenticated YouTube channel to a portfolio brand without trusting its title.
+const pendingCookie='__Host-ey_social_youtube_pending'
+const pendingKey=()=>createHash('sha256').update('social-youtube-pending-v1:'+googleClientSecret()).digest()
+function sealPending(sub:string,refresh:string){
+ const iv=randomBytes(12),cipher=createCipheriv('aes-256-gcm',pendingKey(),iv)
+ cipher.setAAD(Buffer.from(sub))
+ return Buffer.concat([iv,cipher.update(JSON.stringify({sub,refresh,exp:Date.now()+600000}),'utf8'),cipher.final(),cipher.getAuthTag()]).toString('base64url')
+}
+async function readPending(sub:string){
+ try{
+  const v=(await cookies()).get(pendingCookie)?.value
+  if(!v||v.length>3900)return null
+  const raw=Buffer.from(v,'base64url'),decipher=createDecipheriv('aes-256-gcm',pendingKey(),raw.subarray(0,12))
+  decipher.setAAD(Buffer.from(sub));decipher.setAuthTag(raw.subarray(-16))
+  const p=JSON.parse(Buffer.concat([decipher.update(raw.subarray(12,-16)),decipher.final()]).toString('utf8'))
+  return p.sub===sub&&typeof p.exp==='number'&&p.exp>Date.now()&&typeof p.refresh==='string'?p.refresh as string:null
+ }catch{return null}
+}
+async function youtubeCandidates(token:string){
+ const candidates=new Map<string,{target:string;label:string}>()
+ let page=''
+ for(let i=0;i<5;i++){
+  const url=new URL('https://www.googleapis.com/youtube/v3/channels')
+  url.search=new URLSearchParams({part:'snippet',mine:'true',maxResults:'50',...(page?{pageToken:page}:{})}).toString()
+  const data=await googleJson(url.toString(),token)
+  if(!Array.isArray(data.items))throw Error('channel_identity_not_unique')
+  for(const item of data.items){
+   if(/^UC[A-Za-z0-9_-]{22}$/.test(item?.id||'')&&typeof item?.snippet?.title==='string')candidates.set(item.id,{target:item.id,label:item.snippet.title})
+  }
+  page=data.nextPageToken||''
+  if(!page)return [...candidates.values()]
+ }
+ throw Error('channel_identity_not_unique')
+}
+async function pendingAccess(refresh:string){
+ const res=await fetch('https://oauth2.googleapis.com/token',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams({client_id:googleClientId(),client_secret:googleClientSecret(),grant_type:'refresh_token',refresh_token:refresh}),cache:'no-store',redirect:'error',signal:AbortSignal.timeout(15000)})
+ if(!res.ok)throw Error('provider_error')
+ const data=await res.json()
+ if(typeof data.access_token!=='string')throw Error('provider_error')
+ if(typeof data.scope==='string'&&['https://www.googleapis.com/auth/youtube.upload','https://www.googleapis.com/auth/youtube.readonly'].some(s=>!data.scope.split(/\s+/).includes(s)))throw Error('scope_missing')
+ return data.access_token as string
+}
+export async function pendingYoutubeChannels(sub:string){
+ try{
+  const refresh=await readPending(sub)
+  return refresh?await youtubeCandidates(await pendingAccess(refresh)):null
+ }catch{return null}
+}
 export const isSocialState=(state:string|null)=>Boolean(state?.startsWith('social.'))
 export async function beginSocialOAuth(request:Request){
  const user=await getCrmUser();if(!user)return NextResponse.redirect(origin+'/admin',303)
  if(process.env.VERCEL_ENV!=='production')return result('production_only')
  const form=await request.formData(),brand=form.get('brand'),channel=form.get('channel')
  if(request.headers.get('origin')!==origin)return result('invalid_origin')
+ if(form.get('action')==='confirm_youtube'){
+  if(channel!=='youtube'||!isSocialBrand(brand)||form.get('confirm')!=='yes')return result('consent_required')
+  if(process.env.SOCIAL_GOOGLE_BINDINGS_ENABLED!=='true')return result('binding_disabled')
+  const refresh=await readPending(user.sub)
+  if(!refresh)return result('youtube_selection_expired')
+  try{
+   const candidate=(await youtubeCandidates(await pendingAccess(refresh))).find(x=>x.target===form.get('target'))
+   if(!candidate)return result('youtube_selection_expired')
+   for(const other of youtubeBrands){
+    const existing=await bindingStatus(other,'youtube')
+    if(existing&&((other!==brand&&existing.target===candidate.target)||(other===brand&&existing.target!==candidate.target)))return result('youtube_target_conflict')
+   }
+   await saveBinding(brand,'youtube',candidate.target,candidate.label,refresh)
+   ;(await cookies()).set(pendingCookie,'',{...opts,maxAge:0})
+   return result('connected')
+  }catch{return result('connection_failed')}
+ }
  const portfolio=form.get('action')==='portfolio'||form.get('action')==='portfolio_other'
  if(!isChannel(channel)||(!portfolio&&(!isSocialBrand(brand)||(channel==='gbp'&&!isBrand(brand)))))return result('invalid')
  if(form.get('action')==='disconnect'){
@@ -99,6 +165,15 @@ export async function finishSocialOAuth(request:Request){
   if(required.some(scope=>!granted.has(scope)))return result('scope_missing')
   if(s.portfolio===true){
    if(process.env.SOCIAL_GOOGLE_BINDINGS_ENABLED!=='true')return result('binding_disabled')
+   if(s.channel==='youtube'){
+    // The Google access token must actually return at least one channel.
+    const candidates=await youtubeCandidates(data.access_token)
+    if(!candidates.length)return result('youtube_no_channels')
+    const sealed=sealPending(user.sub,data.refresh_token)
+    if(sealed.length>3900)return result('connection_failed')
+    jar.set(pendingCookie,sealed,{...opts,maxAge:600})
+    return result('youtube_select')
+   }
    const matches=await discoverPortfolio(s.channel,data.access_token)
    return result(await persistPortfolio(matches,s.channel,data.access_token,data.refresh_token))
   }
