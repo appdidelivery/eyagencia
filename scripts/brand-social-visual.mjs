@@ -1,4 +1,4 @@
-import {officialLogoSvg} from './official-velo-logo.mjs'
+import {officialBrandLogoSvg} from './official-brand-logo.mjs'
 import {premiumComposition} from './premium-social-scene.mjs'
 // Deterministic, brand-specific artwork for social feed posts.
 // Inspired by the supplied visual directions, not a reproduction of reference images.
@@ -101,11 +101,11 @@ export function makeBrandSocialSvg({slug,topic,concept='',date='',cover=false,su
   const supporting=bodyLines.map((line,i)=>
     '<text x="89" y="'+(subStart+i*53)+'" fill="#e3edff" font-size="34" font-family="Noto Sans">'+
     escapeXml(line)+'</text>').join('')
-  const brandMark=cover&&brand.kind==='velo'
-    ?officialLogoSvg({x:82,y:47,width:490,height:132})
+  const brandMark=cover
+    ?officialBrandLogoSvg(slug,{x:82,y:47,width:490,height:132})
     :'<text x="87" y="118" fill="'+brand.soft+
       '" font-size="33" font-weight="700" font-family="Noto Sans">'+
-      escapeXml(cover?brand.brand:'GUIA PRÁTICO · '+semantic.tag)+'</text>'
+      escapeXml('GUIA PRÁTICO · '+semantic.tag)+'</text>'
   const ornament=[
     '<path d="M670 1010 L1068 590 M790 1050 L1080 754" stroke="'+brand.accent+'" stroke-width="5" opacity=".3"/>',
     '<circle cx="933" cy="738" r="290" fill="none" stroke="'+brand.soft+'" stroke-width="5" opacity=".23"/><circle cx="933" cy="738" r="344" fill="none" stroke="'+brand.accent+'" stroke-width="3" opacity=".17"/>',
@@ -157,8 +157,8 @@ export function makeBrandMotivationSvg({slug,topic,date='',closing=false,cover=f
   return '<svg xmlns="http://www.w3.org/2000/svg" width="1080" height="1080" viewBox="0 0 1080 1080">'+
     premiumBackground+
     '<path d="M88 783 H685" stroke="'+brand.accent+'" stroke-width="7" stroke-linecap="round" opacity=".86"/>'+
-    (cover&&brand.kind==='velo'?officialLogoSvg({x:80,y:27,width:475,height:135}):
-      '<text x="92" y="105" font-family="Noto Sans" font-size="47" fill="#f8fcff" font-weight="700">'+escapeXml(brand.brand)+'</text>')+
+    (cover?officialBrandLogoSvg(slug,{x:80,y:27,width:475,height:135}):
+      '<text x="92" y="105" font-family="Noto Sans" font-size="47" fill="#f8fcff" font-weight="700">'+escapeXml('REFLEXÃO DA SEMANA')+'</text>')+
     '<text x="94" y="194" font-family="Noto Sans" font-size="28" fill="'+brand.soft+'" font-weight="700">'+escapeXml(greeting)+'</text>'+
     quoteGlyph+text+
     '<path d="M92 836 H650" stroke="'+brand.accent+'" stroke-width="9" stroke-linecap="round"/>'+
@@ -181,7 +181,7 @@ export function makeBrandMotivationStorySvg({slug,topic,date='',closing=false}) 
     '<rect width="1080" height="1920" fill="'+brand.bg+'"/>'+
     '<rect x="0" y="0" width="1080" height="350" fill="'+brand.bg2+'" opacity=".7"/>'+
     '<path d="M83 338 H998" stroke="'+brand.accent+'" stroke-width="9" stroke-linecap="round"/>'+
-    '<text x="88" y="143" font-family="Noto Sans" font-size="56" font-weight="700" fill="#ffffff">'+escapeXml(brand.brand)+'</text>'+
+    officialBrandLogoSvg(slug,{x:88,y:56,width:475,height:140})+
     '<text x="88" y="265" font-family="Noto Sans" font-size="40" font-weight="700" fill="'+brand.soft+'">'+escapeXml(heading)+'</text>'+
     original+
     '<path d="M85 1533 H995" stroke="'+brand.accent+'" stroke-width="8" stroke-linecap="round"/>'+

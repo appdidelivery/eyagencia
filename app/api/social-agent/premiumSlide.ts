@@ -1,5 +1,6 @@
 import {imageRequestConfig,estimatedGptImageCost,gptImageRequest,PREMIUM_IMAGE_MODEL,VISUAL_REVIEW_MODEL} from '../../../scripts/creative-studio.mjs'
 import sharp from 'sharp'
+import {applyOfficialBrandLogo,officialBrandLogoBytes} from '../../../scripts/official-brand-logo.mjs'
 import {assessPremiumVisual,PREMIUM_VISUAL_TARGET} from '../../../scripts/premium-visual-policy.mjs'
 const gateway='https://ai-gateway.vercel.sh/v1'
 export type PremiumBrand='eyagencia'|'velo-delivery'
@@ -15,7 +16,9 @@ export async function renderPremiumSlide(brand:PremiumBrand,slide:PremiumSlide,i
   const key=process.env.AI_GATEWAY_API_KEY||process.env.VERCEL_OIDC_TOKEN
   if(!key)throw Error('Gateway sem autenticacao')
   const b=brands[brand]
-  const required=[b.name,slide.headline,slide.description,slide.cta,b.site,slide.last?'SALVE PARA CONSULTAR':'ARRASTE PARA O LADO'].filter(Boolean)
+  const showLogo=index===0
+  if(showLogo)officialBrandLogoBytes(brand)
+  const required=[slide.headline,slide.description,slide.cta,b.site,slide.last?'SALVE PARA CONSULTAR':'ARRASTE PARA O LADO'].filter(Boolean)
   const config=imageRequestConfig({SOCIAL_AGENT_IMAGE_MODEL:PREMIUM_IMAGE_MODEL,SOCIAL_AGENT_IMAGE_QUALITY:'medium',SOCIAL_AGENT_IMAGE_SIZE:'1024x1536',SOCIAL_AGENT_IMAGE_MAX_USD:process.env.SOCIAL_AGENT_IMAGE_MAX_USD})
   const catalog=await jsonFetch('/models',key)
   const entry=catalog.data.find((x:{id:string})=>x.id===config.model)
@@ -27,8 +30,8 @@ export async function renderPremiumSlide(brand:PremiumBrand,slide:PremiumSlide,i
       'Design a finished premium Instagram carousel advertisement in Brazilian Portuguese, visually striking, cinematic photographic realism, full-bleed photo, energetic commercial art direction, dimensional warm lighting. NOT a generic vector or plain text template.',
       'Brand palette: '+b.palette+'. Scene: '+slide.scene+'.',
       'Use giant condensed bold italic uppercase headline with white and accent highlights, high contrast, luminous CTA banner, visible photographic subject, strong depth, modern premium typography. '+(index>0?'Interior slide: title at top and photo fills lower half.':'Cover: dramatic headline and compelling human scene.'),
-      'Use the full portrait canvas. Put the exact brand name visibly at top, headline below, supporting copy, CTA banner, and BOTH website and swipe/save instruction in a footer. Leave 5% safe margins on all sides. Do not omit any required text.',
-      'Typeset each of the following exact texts as separate visible blocks, including the first and final two strings. Print ONLY these exact texts: '+JSON.stringify(required)+'. Do not invent metrics, percentages, product screenshots, logos, labels or claims. No misspellings.',
+      'Use the full portrait canvas. '+(showLogo?'Reserve the TOP LEFT 40% width by 16% height as clear quiet background for the official logo added later; no text or objects in this zone. Start the headline BELOW it.':'Start with the headline; no brand wordmark on interior slides.')+' Add supporting copy, CTA banner, and BOTH website and swipe/save instruction in a footer. Leave 5% safe margins on all sides. Do not omit any required text.',
+      'Typeset each of the following exact texts as separate visible blocks, including the final two strings. Print ONLY these exact texts: '+JSON.stringify(required)+'. Do not invent metrics, percentages, product screenshots, logos, labels or claims. No misspellings.',
       feedback?'Correct prior review: '+feedback:'',
     ].filter(Boolean).join(' ')
     const cost=estimatedGptImageCost(entry,config,prompt)
@@ -38,9 +41,10 @@ export async function renderPremiumSlide(brand:PremiumBrand,slide:PremiumSlide,i
     const raw=Buffer.from(result.data[0].b64_json,'base64')
     const meta=await sharp(raw).metadata()
     if((meta.width||0)<700||(meta.height||0)<700)throw Error('Resolucao insuficiente')
-    const png=await sharp(raw).rotate().resize(1080,1350,{fit:'contain',position:'centre',background:brand==='eyagencia'?'#084044':'#07132b'}).png().toBuffer()
+    const canvas=await sharp(raw).rotate().resize(1080,1350,{fit:'contain',position:'centre',background:brand==='eyagencia'?'#084044':'#07132b'}).png().toBuffer()
+    const png=showLogo?await applyOfficialBrandLogo(canvas,brand):canvas
     const reviewImage=await sharp(png).resize(864,1080).jpeg({quality:85}).toBuffer()
-    const review=await jsonFetch('/chat/completions',key,{model:VISUAL_REVIEW_MODEL,messages:[{role:'user',content:[{type:'text',text:'Avalie a arte FINAL sem recorte. Priorize fotografia realista, CTA, texto legível, identidade e mensagem correta. Textos de referência: '+JSON.stringify(required)+'. Marque critical=true SOMENTE para defeito grave: marca ou site incorreto, mensagem principal ou CTA ausente/ilegível, fotografia ausente (arte vetorial genérica), texto essencial cortado, alegação enganosa inventada ou conteúdo impróprio. Diferenças estéticas, repetição inofensiva do CTA, pequenas variações tipográficas, texto incidental neutro no fundo e pequenos desvios sem prejuízo do sentido NÃO são críticos; registre como observações. Use nota inteira 0–100, com meta de 65. Retorne somente JSON {"critical":boolean,"score":numero_inteiro_de_0_a_100,"issues":["..."]}.'},{type:'image_url',image_url:{url:'data:image/jpeg;base64,'+reviewImage.toString('base64')}}]}],response_format:{type:'json_object'},max_completion_tokens:300})
+    const review=await jsonFetch('/chat/completions',key,{model:VISUAL_REVIEW_MODEL,messages:[{role:'user',content:[{type:'text',text:'Avalie a arte FINAL sem recorte. Priorize fotografia realista, CTA, texto legível, identidade e mensagem correta. Marca esperada: '+b.name+'. '+(showLogo?'O logotipo oficial foi aplicado separadamente; confira se não sobrepõe texto essencial. ':'Slide interno sem logotipo por padrão. ')+'Textos de referência: '+JSON.stringify(required)+'. Marque critical=true SOMENTE para defeito grave: marca ou site incorreto, mensagem principal ou CTA ausente/ilegível, fotografia ausente (arte vetorial genérica), texto essencial cortado, alegação enganosa inventada ou conteúdo impróprio. Diferenças estéticas, repetição inofensiva do CTA, pequenas variações tipográficas, texto incidental neutro no fundo e pequenos desvios sem prejuízo do sentido NÃO são críticos; registre como observações. Use nota inteira 0–100, com meta de 65. Retorne somente JSON {"critical":boolean,"score":numero_inteiro_de_0_a_100,"issues":["..."]}.'},{type:'image_url',image_url:{url:'data:image/jpeg;base64,'+reviewImage.toString('base64')}}]}],response_format:{type:'json_object'},max_completion_tokens:300})
     const verdict=JSON.parse(String(review.choices?.[0]?.message?.content||'{}'))
     const issues=Array.isArray(verdict.issues)?verdict.issues.map((x:unknown)=>String(x).slice(0,130)).slice(0,5):[]
     const decision=assessPremiumVisual(verdict)

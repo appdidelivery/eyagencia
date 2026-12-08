@@ -1,5 +1,6 @@
 import {premiumComposition,ART_DIRECTION_VERSION} from './premium-social-scene.mjs'
 import {generateEditorialPhoto} from './creative-studio.mjs'
+import {officialBrandLogoSvg} from './official-brand-logo.mjs'
 import {existsSync} from 'node:fs'
 import {join} from 'node:path'
 import {Resvg} from '@resvg/resvg-js'
@@ -127,7 +128,7 @@ export function makeSocialSvg(pkg,frame,format,index,count,usePhoto=false,layer=
     <path d="M76 0 V${height}" stroke="${accent}" stroke-width="8" opacity=".72"/>
     <rect x="105" y="${story?332:132}" width="470" height="64" rx="17" fill="${accent}"/>
     <text x="131" y="${story?374:175}" fill="#062b32" font-size="26" font-weight="800" font-family="Arial,sans-serif">${xml(theme.label)}</text>
-    <text x="105" y="${story?500:291}" fill="${accent}" font-size="31" font-weight="700" font-family="Arial,sans-serif">EYAGENCIA · INTELIGÊNCIA DIGITAL</text>
+    ${story||index===0?officialBrandLogoSvg('eyagencia',{x:105,y:story?402:205,width:310,height:story?103:102}):`<text x="105" y="${story?500:291}" fill="${accent}" font-size="31" font-weight="700" font-family="Arial,sans-serif">INTELIGÊNCIA DIGITAL</text>`}
     <path d="M104 ${story?528:322} H644" stroke="${theme.accent}" stroke-width="6" stroke-linecap="round"/>
     ${layer==='background'?'':titleMarkup}
     ${supporting}

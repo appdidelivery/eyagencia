@@ -1,5 +1,6 @@
 import {writeClient} from '../../../sanity/lib/writeClient'
 import {generateEditorialPhoto, PREMIUM_IMAGE_MODEL} from '../../../scripts/creative-studio.mjs'
+import {applyOfficialBrandLogo,officialBrandLogoBytes} from '../../../scripts/official-brand-logo.mjs'
 
 type RecordObject = Record<string, any>
 export const DEFAULT_IMAGE_MODEL = PREMIUM_IMAGE_MODEL
@@ -9,12 +10,13 @@ export async function generateFeaturedImage(article: RecordObject) {
     return {ok: false as const, status: 'disabled', error: 'Geração automática de imagem desativada.'}
   }
   try {
+    officialBrandLogoBytes('eyagencia')
     const shot = await generateEditorialPhoto({
       brandSlug:'eyagencia', topic:String(article.title || 'E-commerce'),
       concept:String(article.excerpt || article.seoDescription || article.title || '').slice(0,260),
       date:String(article.slug || article.title || '').slice(0,30), mode:'blog-cover',
     })
-    return {ok:true as const, model:shot.model, prompt:shot.prompt, buffer:shot.buffer,
+    return {ok:true as const, model:shot.model, prompt:shot.prompt, buffer:await applyOfficialBrandLogo(shot.buffer,'eyagencia',{format:'blog-cover'}),
       contentType:'image/png', alt:'Imagem de capa do artigo '+String(article.title || 'EyAgencia')}
   } catch (error) {
     return {ok:false as const,status:'generation_failed',error:error instanceof Error?error.message:'Falha na geração GPT Image.'}

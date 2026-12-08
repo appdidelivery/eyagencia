@@ -2,6 +2,7 @@ import {makeBrandSocialSvg,makeBrandMotivationSvg,supportedBrandSlug} from './br
 import {ART_DIRECTION_VERSION,BRAND_ART_DIRECTION,premiumComposition} from './premium-social-scene.mjs'
 import sharp from 'sharp'
 import {renderBrandArt} from './render-brand-art.mjs'
+import {officialBrandLogoBytes,applyOfficialBrandLogo} from './official-brand-logo.mjs'
 const subjects=[
  {slug:'velo-delivery',topic:'Como organizar o cardápio digital para delivery',motif:'CARDÁPIO DIGITAL'},
  {slug:'velo-delivery',topic:'Como acompanhar o estoque do restaurante',motif:'ESTOQUE &amp; OPERAÇÃO'},
@@ -13,8 +14,10 @@ for(const {slug,topic,motif} of subjects){
  if(!supportedBrandSlug(slug))throw Error('Missing brand: '+slug)
  const svg=makeBrandSocialSvg({slug,topic,date:'2026-10-27',cover:true})
  if(!svg.includes(motif))throw Error('Wrong subject treatment: '+topic)
- if(slug==='velo-delivery'&&!svg.includes('data-official-velo-logo'))
-   throw Error('Official Velo logo missing from cover')
+ const marker=slug==='velo-delivery'?'data-official-velo-logo':'data-official-eyagencia-logo'
+ if(!svg.includes(marker)||!svg.includes(officialBrandLogoBytes(slug).toString('base64')))
+   throw Error('Official brand logo missing from cover: '+slug)
+ if(makeBrandSocialSvg({slug,topic,cover:false}).includes(marker))throw Error('Logo repeated on inner slide '+slug)
  const buffer=await renderBrandArt(svg)
  const meta=await sharp(buffer).metadata()
  if(meta.width!==1080||meta.height!==1080||buffer.length<5000)throw Error('Bad output: '+topic)
@@ -67,3 +70,13 @@ const uniqueScenes=new Set(Array.from({length:5},(_,i)=>premiumComposition({
 })))
 if(uniqueScenes.size<3) throw Error('Insufficient creative variation')
 console.log('[art-direction-v3] brand playbooks, photo treatments and layout variety passed')
+
+for(const slug of ['eyagencia','velo-delivery']){
+ const sample=await sharp({create:{width:1200,height:800,channels:3,background:'#808080'}}).png().toBuffer()
+ const branded=await applyOfficialBrandLogo(sample,slug,{format:'blog-cover'})
+ const meta=await sharp(branded).metadata()
+ if(meta.width!==1200||meta.height!==800||sample.equals(branded))throw Error('Official logo composition failed '+slug)
+ if(!makeBrandMotivationSvg({slug,topic:'Comece com propósito',cover:true}).includes(officialBrandLogoBytes(slug).toString('base64')))throw Error('Motivational cover logo missing '+slug)
+}
+if(officialBrandLogoBytes('eyagencia').equals(officialBrandLogoBytes('velo-delivery')))throw Error('Brand asset mismatch')
+console.log('[official-brand-logo] both canonical assets, cover-only carousel and blog composite passed')
