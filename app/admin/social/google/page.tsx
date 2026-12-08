@@ -1,7 +1,7 @@
 import {redirect} from 'next/navigation'
 import {recentAssistedContent} from '@/app/api/social-agent/assistedContent'
 import {getCrmUser} from '@/app/lib/crm-google-session'
-import {diagnosticEvidence} from '@/app/lib/social-google-oauth'
+import {diagnosticEvidence,pendingYoutubeChannels} from '@/app/lib/social-google-oauth'
 import {brands,channels,bindingStatus,youtubeBrands,socialBrandLabels,isBrand} from '@/app/lib/social-google-binding'
 export const metadata={title:'Conexões de marketing | EYAGENCIA',robots:{index:false,follow:false}}
 export const dynamic='force-dynamic'
@@ -14,7 +14,7 @@ export default async function SocialConnections({searchParams}:{searchParams:Pro
  const evidence=status==='diagnostic_ok'?await diagnosticEvidence(user.sub):null
  const diagnosticMessage=evidence?{label:(evidence.brand==='eyagencia'?'EYAGENCIA':'Velo Delivery')+' — '+(evidence.channel==='gbp'?'Perfil da Empresa':'YouTube')}:null
  const queue=process.env.VERCEL_ENV==='production'?await recentAssistedContent().catch(()=>null):null
- const messages:Record<string,string>={portfolio_connected:'Conexão salva. Confira as marcas vinculadas abaixo.',portfolio_partial:'Parte dos acessos foi vinculada. Os demais precisam de outro login ou de uma identificação válida.',portfolio_blocked:'Nenhum vínculo novo foi salvo. Confira as permissões e tente com o login administrador da marca.',no_matching_profiles:'Nenhum perfil com os domínios oficiais das marcas foi encontrado neste login.',account_pagination_incomplete:'A lista de contas do Google não foi concluída. Nenhum vínculo incerto foi criado.',location_pagination_incomplete:'A lista de perfis não foi concluída. Nenhum vínculo incerto foi criado.',invalid:'Solicitação inválida ou sessão expirada. Atualize a página e tente conectar novamente.',invalid_origin:'Origem da solicitação não autorizada. Abra o painel pelo domínio oficial.',disconnected:'Vínculo local removido; novos envios ficam bloqueados.',consent_required:'Confirme a autorização antes de continuar.',production_only:'Conexões reais disponíveis apenas em produção.',connected:'Autorização vinculada e gravada.',cancelled:'Autorização não concluída.',channel_identity_not_unique:'O canal autorizado não corresponde inequivocamente à marca.',location_identity_not_unique:'Não foi encontrado um único Perfil com o site oficial da marca.',existing_target_mismatch:'Já existe vínculo com outro destino. Nenhum vínculo foi substituído.',offline_access_missing:'Google não concedeu autorização offline.',provider_error:'Google recusou a autorização.',private_storage_missing:'Armazenamento privado indisponível.',connection_failed:'Não foi possível confirmar a autorização.',published:'Post confirmado LIVE pelo Google.',submitted:'Post enviado, aguardando confirmação do Google.',no_content:'Não há conteúdo de hoje elegível ou já foi enviado.',verification_required:'Envio incerto: confira no Google antes de tentar novamente.',account_not_connected:'Vincule o Perfil da Empresa antes de publicar.'}
+ const messages:Record<string,string>={youtube_select:'Canal autorizado. Selecione a marca correspondente e confirme o vínculo abaixo.',youtube_selection_expired:'A seleção expirou ou não pôde ser verificada. Adicione o canal novamente.',youtube_no_channels:'O Google não retornou um canal YouTube para esta conta. Escolha uma conta que administra um canal.',youtube_target_conflict:'Este canal ou esta marca já tem outro vínculo. Nenhum vínculo foi substituído.',portfolio_connected:'Conexão salva. Confira as marcas vinculadas abaixo.',portfolio_partial:'Parte dos acessos foi vinculada. Os demais precisam de outro login ou de uma identificação válida.',portfolio_blocked:'Nenhum vínculo novo foi salvo. Confira as permissões e tente com o login administrador da marca.',no_matching_profiles:'Nenhum perfil com os domínios oficiais das marcas foi encontrado neste login.',account_pagination_incomplete:'A lista de contas do Google não foi concluída. Nenhum vínculo incerto foi criado.',location_pagination_incomplete:'A lista de perfis não foi concluída. Nenhum vínculo incerto foi criado.',invalid:'Solicitação inválida ou sessão expirada. Atualize a página e tente conectar novamente.',invalid_origin:'Origem da solicitação não autorizada. Abra o painel pelo domínio oficial.',disconnected:'Vínculo local removido; novos envios ficam bloqueados.',consent_required:'Confirme a autorização antes de continuar.',production_only:'Conexões reais disponíveis apenas em produção.',connected:'Autorização vinculada e gravada.',cancelled:'Autorização não concluída.',channel_identity_not_unique:'O canal autorizado não corresponde inequivocamente à marca.',location_identity_not_unique:'Não foi encontrado um único Perfil com o site oficial da marca.',existing_target_mismatch:'Já existe vínculo com outro destino. Nenhum vínculo foi substituído.',offline_access_missing:'Google não concedeu autorização offline.',provider_error:'Google recusou a autorização.',private_storage_missing:'Armazenamento privado indisponível.',connection_failed:'Não foi possível confirmar a autorização.',published:'Post confirmado LIVE pelo Google.',submitted:'Post enviado, aguardando confirmação do Google.',no_content:'Não há conteúdo de hoje elegível ou já foi enviado.',verification_required:'Envio incerto: confira no Google antes de tentar novamente.',account_not_connected:'Vincule o Perfil da Empresa antes de publicar.'}
  const live=process.env.VERCEL_ENV==='production'
  const rows=await Promise.all(youtubeBrands.map(async brand=>({brand,items:await Promise.all(channels.filter(channel=>channel==='youtube'||isBrand(brand)).map(async channel=>{
   try{return {channel,binding:live?await bindingStatus(brand,channel):null,unavailable:!live}}catch{return {channel,binding:null,unavailable:true}}
@@ -23,11 +23,15 @@ export default async function SocialConnections({searchParams}:{searchParams:Pro
  const total=rows.reduce((n,row)=>n+row.items.length,0)
  const primary={background:'#e5f2ec',color:'#15362d',padding:'12px 20px',border:'1px solid #8ab5a1',borderRadius:10,fontWeight:700,cursor:'pointer'}
  const canConnect=live&&bindingEnabled
+ const pending=status==='youtube_select'&&canConnect?await pendingYoutubeChannels(user.sub):null
+ const availableBrands=rows.filter(row=>row.items.some(item=>item.channel==='youtube'&&!item.binding&&!item.unavailable)).map(row=>row.brand)
+ const linkedChannels=new Set(rows.flatMap(row=>row.items.filter(item=>item.channel==='youtube'&&item.binding).map(item=>item.binding!.target)))
+ const availableChannels=pending?.filter(item=>!linkedChannels.has(item.target))||[]
  return <main style={{maxWidth:920,margin:'36px auto',padding:'16px 24px',fontFamily:'system-ui'}}>
   <a href="/admin/social" style={{display:'inline-block',marginBottom:16}}>← Sophia</a>
   <p style={{fontSize:13,letterSpacing:1}}>SOPHIA · CONTAS E CANAIS</p>
   <h1 style={{fontSize:30,fontWeight:700,margin:'6px 0 12px'}}>Conectar Google e YouTube</h1>
-  <p style={{fontSize:16,lineHeight:1.5}}>Uma autorização por login quando possível. A Sophia identifica as marcas pelos domínios oficiais e pelos nomes dos canais. Conectar não publica conteúdo automaticamente.</p>
+  <p style={{fontSize:16,lineHeight:1.5}}>Uma autorização por login quando possível. A Sophia identifica os perfis pelos domínios oficiais. Para YouTube, confirme o canal e a marca. Conectar não publica conteúdo automaticamente.</p>
   <p style={{fontSize:16,fontWeight:700,margin:'20px 0'}}>{connected} de {total} vínculos salvos</p>
   {status&&<p role="status" style={{border:'1px solid #8888',borderRadius:10,padding:12,marginBottom:16}}>{diagnosticMessage?diagnosticMessage.label+': identidade confirmada.':status==='scope_missing'?'Permissões incompletas: permita o acesso solicitado pelo Google.':status==='binding_disabled'?'Conexão permanente ainda não habilitada.':messages[status]||'Não foi possível confirmar a autorização. Verifique os acessos.'}</p>}
   <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(240px,1fr))',gap:14}}>
@@ -39,10 +43,21 @@ export default async function SocialConnections({searchParams}:{searchParams:Pro
    </section>
    <section style={{border:'1px solid #8885',borderRadius:14,padding:18}}>
     <h2 style={{fontSize:19,fontWeight:700}}>YouTube</h2>
-    <p style={{margin:'8px 0 16px'}}>Selecione um canal no Google. A Sophia identifica a marca autorizada e guarda o vínculo sem publicar vídeos.</p>
+    <p style={{margin:'8px 0 16px'}}>Autorize seu canal no Google. Na volta, confirme a marca correspondente, mesmo que o nome do canal seja diferente.</p>
     <form method="post" action="/api/admin/social/connect"><input type="hidden" name="channel" value="youtube"/><input type="hidden" name="consent" value="yes"/><button style={primary} disabled={!canConnect} name="action" value="portfolio">Adicionar canal YouTube</button></form>
    </section>
   </div>
+  {status==='youtube_select'&&<section style={{border:'1px solid #8ab5a1',borderRadius:14,padding:18,marginTop:16}}>
+   <h2 style={{fontSize:20,fontWeight:700}}>Confirmar vínculo YouTube</h2>
+   {!pending?<p>Não foi possível carregar os canais autorizados. Clique em Adicionar canal YouTube novamente.</p>:!availableChannels.length?<p>Não há novos canais disponíveis nesta autorização. Confira os vínculos existentes ou escolha outro canal no Google.</p>:!availableBrands.length?<p>Todas as marcas já têm canais vinculados.</p>:<form method="post" action="/api/admin/social/connect" style={{display:'grid',gap:12,marginTop:12}}>
+    <input type="hidden" name="channel" value="youtube"/><input type="hidden" name="action" value="confirm_youtube"/>
+    <label>Canal autorizado pelo Google<br/><select name="target" required defaultValue={availableChannels.length===1?availableChannels[0].target:''} style={{width:'100%',padding:10}}><option value="" disabled>Selecione o canal</option>{availableChannels.map(item=><option key={item.target} value={item.target}>{item.label} — {item.target}</option>)}</select></label>
+    <div>{availableChannels.map(item=><p key={item.target} style={{fontSize:13}}><a href={'https://www.youtube.com/channel/'+item.target} target="_blank" rel="noreferrer">Conferir canal: {item.label}</a></p>)}</div>
+    <label>Marca correspondente<br/><select name="brand" required defaultValue="" style={{width:'100%',padding:10}}><option value="" disabled>Selecione a marca</option>{availableBrands.map(brand=><option key={brand} value={brand}>{socialBrandLabels[brand]}</option>)}</select></label>
+    <label><input type="checkbox" name="confirm" value="yes" required/> Confirmo que este canal pertence à marca selecionada.</label>
+    <button style={primary} type="submit">Confirmar vínculo</button>
+   </form>}
+  </section>}
   <p style={{fontSize:13,margin:'14px 0 24px',lineHeight:1.5}}>Ao conectar, você autoriza a consulta dos destinos e o armazenamento criptografado das permissões para uso posterior da Sophia, conforme a <a href="https://www.velodelivery.com.br/privacidade" target="_blank" rel="noreferrer">política de privacidade</a>. Nenhuma postagem ou geração paga é iniciada.</p>
   {!canConnect&&<p role="status">Conexões permanentes indisponíveis neste ambiente.</p>}
   <section style={{border:'1px solid #8885',borderRadius:14,padding:18,margin:'20px 0'}}>
