@@ -62,3 +62,32 @@ test("incomplete, changing or oversized snapshots stay blocked",async()=>{
   assert.equal(result.state,"unavailable");assert.equal(result.stage,"inbox_search");
  }
 });
+
+test("fresh read-only EXAMINE can recover from rejected STATUS",async()=>{
+ const client=scan(); let opens=0,closes=0;
+ const open=client.mailboxOpen;
+ client.status=async()=>{throw Error("STATUS rejected");};
+ client.mailboxClose=async()=>{closes++;return true;};
+ client.mailboxOpen=async(p,opts)=>{await open(p,opts);opens++;return {exists:1,uidNext:2,uidValidity:10n};};
+ assert.deepEqual(await checkHistory(client,"example.invalid",classify),{state:"clear"});
+ assert.equal(closes,4);assert.equal(opens,6);
+});
+test("fresh EXAMINE with changed UID validity cannot clear history",async()=>{
+ const client=scan(); let opens=0;
+ const open=client.mailboxOpen;
+ client.status=async()=>false;
+ client.mailboxClose=async()=>true;
+ client.mailboxOpen=async(p,opts)=>{await open(p,opts);return {exists:1,uidNext:2,uidValidity:BigInt(++opens)};};
+ const result=await checkHistory(client,"example.invalid",classify);
+ assert.equal(result.state,"unavailable");assert.equal(result.stage,"inbox_search");
+});
+test("failed or incomplete reselect must block sending",async()=>{
+ for(const closeOk of [false,true]){
+  const client=scan();
+  const open=client.mailboxOpen;
+  client.status=async()=>false;
+  client.mailboxClose=async()=>closeOk;
+  client.mailboxOpen=async(p,opts)=>{await open(p,opts);return {exists:1};};
+  assert.equal((await checkHistory(client,"example.invalid",classify)).state,"unavailable");
+ }
+});
