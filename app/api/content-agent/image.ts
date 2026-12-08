@@ -9,10 +9,17 @@ export async function generateFeaturedImage(article: RecordObject) {
     return {ok: false as const, status: 'disabled', error: 'Geração automática de imagem desativada.'}
   }
   try {
+    // Compare with recent published covers; exclude the article being repaired.
+    const slug=typeof article.slug==='string'?article.slug:article.slug?.current||''
+    const recent=await writeClient.fetch<Array<{title:string;url:string}>>(
+      '*[_type=="post" && !(_id in path("drafts.**")) && defined(mainImage.asset) && slug.current != $slug] | order(publishedAt desc)[0...3]{title,"url":mainImage.asset->url}',
+      {slug},
+    )
+    const recentCovers=(recent||[]).filter(item=>typeof item.url==='string'&&/^https:\/\/cdn\.sanity\.io\/images\//.test(item.url)).map(item=>({title:item.title,url:item.url+'?w=480&h=320&fit=crop&auto=format'}))
     const shot = await generateEditorialPhoto({
       brandSlug:'eyagencia', topic:String(article.title || 'E-commerce'),
       concept:String(article.excerpt || article.seoDescription || article.title || '').slice(0,260),
-      date:String(article.slug || article.title || '').slice(0,30), mode:'blog-cover',
+      date:String(slug || article.title || '').slice(0,120), mode:'blog-cover', recentCovers,
     })
     return {ok:true as const, model:shot.model, prompt:shot.prompt, buffer:shot.buffer,
       contentType:'image/png', alt:'Imagem de capa do artigo '+String(article.title || 'EyAgencia')}
