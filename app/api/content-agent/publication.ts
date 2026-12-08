@@ -125,7 +125,11 @@ export async function attemptAutonomousPublish(jobId: string, draftId: string) {
 
   // A source list in a stored JSON is not proof of factual support.
   // Re-check the official pages and literal quotations immediately before publishing.
-  const evidence = await fetchEditorialEvidence(String(job?.topic || ''))
+  const requiredUrls = [...new Set<string>([
+    ...(facts!.approvedFacts as RecordObject[]).map(fact=>String(fact.sourceUrl||'')),
+    ...(article!.sources as RecordObject[]).map(source=>String(source.url||'')),
+  ].filter(Boolean))]
+  const evidence = await fetchEditorialEvidence(String(job?.topic || ''), requiredUrls)
   const evidenceIssues = evidenceCoverage(evidence).ready
     ? inspectFactEvidence({approvedFacts: facts!.approvedFacts}, evidence)
     : ['Não foi possível recuperar as fontes oficiais novamente.']
