@@ -129,12 +129,23 @@ async function retrieveSource(entry: CatalogEntry): Promise<EvidenceSource | nul
 
 // Read-only: no paid APIs and no AI calls. The fixed collection is deliberately
 // scoped to the editorial AI/e-commerce pilot; other topics fail closed.
-export async function fetchEditorialEvidence(topic: string): Promise<EvidenceBundle> {
+export async function fetchEditorialEvidence(topic: string, requiredUrls: string[] = []): Promise<EvidenceBundle> {
   const now = new Date().toISOString()
   const inScope = /(?:e[\s-]?commerce|com[eé]rcio eletr[oô]nico|intelig[eê]ncia artificial|\bia\b|lgpd|marketing digital)/i.test(topic)
   if (!inScope) return {topic, retrievedAt: now, sources: [], missing: [], mode: 'out-of-scope'}
   const sources: EvidenceSource[] = []
   const missing: string[] = []
+  // During publication revalidation, fetch the exact sources cited by the
+  // draft. Rotating to a different source cannot validate a stored quotation.
+  const required = [...new Set(requiredUrls)].map(url=>CATALOG.find(entry=>entry.url===url)).filter((entry):entry is CatalogEntry=>Boolean(entry))
+  if(requiredUrls.length){
+    for(let i=0;i<required.length;i+=2){
+      const entries=required.slice(i,i+2)
+      const fetched=await Promise.all(entries.map(retrieveSource))
+      fetched.forEach((source,index)=>{if(source)sources.push(source);else missing.push(entries[index].id)})
+    }
+    return {topic,retrievedAt:now,sources,missing,mode:'official-sources'}
+  }
   // Avoid concurrent bursts to gov.br, which intermittently rate-limits requests.
   // In each wave read one AI/governance source and one commerce source. Stop
   // early when both areas have verified pages, but retry with alternatives
