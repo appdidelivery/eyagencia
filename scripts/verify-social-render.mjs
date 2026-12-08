@@ -21,6 +21,8 @@ const covers=Array.from({length:4},(_,i)=>
 if(new Set(covers).size!==4)throw Error('Repeated carousel composition')
 const photoLayer=makeSocialSvg(pkg,{kind:'cover',title:'Marketing com foco no cliente'},
  'carousel',0,8,true)
+if(!photoLayer.includes('data-official-eyagencia-logo'))throw Error('EYAGENCIA official cover logo missing')
+if(makeSocialSvg(pkg,{kind:'insight',title:'Dados'},'carousel',1,8).includes('data-official-eyagencia-logo'))throw Error('Logo repeated inside carousel')
 const layerPng=rasterizeSocialSvg(photoLayer,1080,1350)
 const samplePhoto=await sharp({create:{width:1080,height:1350,channels:3,
  background:{r:39,g:60,b:65}}}).png().toBuffer()

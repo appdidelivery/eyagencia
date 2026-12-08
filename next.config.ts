@@ -3,6 +3,10 @@ import type { NextConfig } from "next";
 const nextConfig: NextConfig = {
   serverExternalPackages: ['@resvg/resvg-js', 'imapflow', 'nodemailer'],
   outputFileTracingIncludes: {
+    // Bundle original brand assets in all relevant rendering routes.
+    '/api/cron/**': ['./public/eyagencia-logo-verde.png','./public/brand/velo-delivery-official.png'],
+    '/api/content-agent/**': ['./public/eyagencia-logo-verde.png','./public/brand/velo-delivery-official.png'],
+    '/api/social-agent/**': ['./public/eyagencia-logo-verde.png','./public/brand/velo-delivery-official.png'],
     // Bundle the exact user-supplied Velo mark and font glyphs in functions
     // that render the cover. Static /public URLs alone are not sufficient.
     '/api/cron/social-assets': [
