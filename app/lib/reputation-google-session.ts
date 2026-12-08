@@ -154,3 +154,21 @@ export async function getGoogleAccessToken() {
 
   return data.access_token as string;
 }
+
+// Server-only reuse for explicit Sophia portfolio consent. The caller must
+// independently verify the targets with BOTH access tokens before persistence.
+// Never reuse an expired browser access token or disclose any token to the UI.
+export async function reusableGoogleBusinessGrant(){
+ const session=await readGoogleSession()
+ if(!session?.refreshToken||!session.accessToken||session.expiresAt<=Date.now()+90000)return null
+ const response=await fetch('https://oauth2.googleapis.com/token',{
+  method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},
+  body:new URLSearchParams({client_id:googleClientId(),client_secret:googleClientSecret(),refresh_token:session.refreshToken,grant_type:'refresh_token'}),
+  cache:'no-store',redirect:'error',signal:AbortSignal.timeout(15000),
+ })
+ if(!response.ok)return null
+ const data=await response.json()
+ if(typeof data.access_token!=='string')return null
+ if(typeof data.scope==='string'&&!data.scope.split(/\s+/).includes('https://www.googleapis.com/auth/business.manage'))return null
+ return {active:session.accessToken,renewed:data.access_token as string,refresh:session.refreshToken}
+}

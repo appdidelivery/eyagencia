@@ -61,3 +61,20 @@ for(const file of ['app/lib/social-google-oauth.ts','app/api/admin/social/google
  assert.ok(body.includes("const origin='https://www.eyagencia.com.br'"))
  assert.ok(body.includes("request.headers.get('origin')!==origin"))
 }
+
+// The portfolio form is the primary UX. Existing consent is reused only
+// after independent identity verification and never replaces another target.
+const googlePanel=readFileSync(new URL('../app/admin/social/google/page.tsx',import.meta.url),'utf8')
+const googleOAuth=readFileSync(new URL('../app/lib/social-google-oauth.ts',import.meta.url),'utf8')
+const googleBinding=readFileSync(new URL('../app/lib/social-google-binding.ts',import.meta.url),'utf8')
+assert.ok(googlePanel.includes('Conectar perfis Google'))
+assert.ok(googlePanel.includes('Adicionar canal YouTube'))
+assert.ok(!googlePanel.includes('Testar autorização Google'))
+assert.ok(googleOAuth.includes('a.brand===m.brand&&a.target===m.target'))
+assert.ok(googleOAuth.includes('existing&&existing.target!==match.target'))
+assert.ok(googleOAuth.includes("form.get('consent')!=='yes'"))
+assert.ok(googleOAuth.includes("code_challenge_method:'S256'"))
+assert.ok(googleBinding.includes("res.items.length!==1||res.nextPageToken"))
+assert.ok(googleBinding.includes("loc.domain===brandDomain(brand)"))
+for(const brand of ['eyagencia','velo-delivery','porcao-de-fe','curtindo-brasil'])assert.ok(googleBinding.includes(brand))
+console.info('[google-portfolio] simplified connection and destination guards verified')
