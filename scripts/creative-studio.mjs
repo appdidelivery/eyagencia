@@ -19,9 +19,35 @@ export function approvedCreativeReferences(references=[]){
     .slice(0,3).map(x=>({title:String(x.title||'').slice(0,80),
       visualNotes:String(x.visualNotes||'').slice(0,360),url:x.url}))
 }
-export function creativeBrief({brandSlug,topic,concept='',date='',mode='social',references=[],attempt=1,feedback=''}) {
+// Each blog article gets a concrete, topic-specific scene and a rotating
+// camera treatment. Brand identity is an accent, never the subject.
+const BLOG_SCENES=[
+ [/rollback|restaura|vers[aã]o|corre[cç][aã]o/i,'rollback','An inventory operations specialist comparing two printed product catalog versions at a fulfillment workstation; hands replacing the incorrect product card with a verified one.'],
+ [/seo|geo|busca|relev[aâ]ncia|visibilidade/i,'search','Over-the-shoulder close view of a shopper testing product discovery on a phone beside three physically different merchandise samples; focus on comparison, not the computer.'],
+ [/editorial|descri[cç][aã]o|fontes|conte[uú]do|alucina/i,'editorial','A product-content editor checking a physical product, its packaging details and marked-up proof pages under a task light; documentary close-up of the verification activity.'],
+ [/crm|segmenta|clientes|recomenda/i,'crm','A customer strategy team sorting anonymous order cards and product samples into groups on a wide collaborative table; natural daylight, no personal data.'],
+ [/or[cç]amento|custos|fornecedore|infraestrutura/i,'costs','An overhead view of a small-business owner calculating operational costs with a calculator, invoices turned away from camera, and real packaging supplies; no readable figures.'],
+ [/tr[aá]fego|convers[aã]o|experimento|teste|m[eé]trica|indicador/i,'analytics','A marketing analyst observing a practical comparison of two retail display layouts in a product photography studio, taking notes; visual evidence of testing rather than abstract charts.'],
+ [/atendimento|chatbot|resposta|supervis[aã]o/i,'service','A customer-support specialist with a headset checking an actual parcel and discussing a solution with a colleague; candid eye-level framing in a service area.'],
+ [/lgpd|dados|governan[cç]a|seguran[cç]a|risco|compliance/i,'privacy','A small operations team reviewing access procedures beside locked document storage and a real device; focus on the human review, no locks or shields as decorative icons.'],
+ [/cat[aá]logo|marketplace|cadastro|classifica|atributo|produto/i,'catalog','Hands examining and photographing distinct merchandise on a product photography bench with a barcode scanner, measuring tape and neutral backdrop.'],
+ [/treinamento|documenta|processo|automati/i,'operations','A supervisor demonstrating a real fulfillment workflow to a colleague among shelving and packing materials; action-focused documentary composition.'],
+]
+const BLOG_FRAMINGS=['wide environmental documentary shot, subject left of center','tight tactile close-up of hands and relevant physical objects','overhead or high-angle editorial view with purposeful objects','side-on candid medium shot with a clear foreground and background','low-angle three-quarter view emphasizing real equipment and task']
+const BLOG_LIGHT=['neutral daylight and warm natural materials','soft window light and restrained cool accents','warm directional light with muted earth tones','clean bright editorial light with neutral grays','natural contrast with a subtle brand-color accent']
+function stableHash(value){let h=2166136261;for(const c of String(value))h=Math.imul(h^c.charCodeAt(0),16777619);return h>>>0}
+export function blogArtDirection(topic,concept='',date='',attempt=1){
+ const focus=BLOG_SCENES.find(([pattern])=>pattern.test(String(topic)))||BLOG_SCENES.find(([pattern])=>pattern.test(String(concept)))
+ const family=focus?.[1]||'custom'
+ const seed=stableHash(String(topic)+'|'+String(date))
+ const framing=BLOG_FRAMINGS[(seed+attempt-1)%BLOG_FRAMINGS.length]
+ const lighting=BLOG_LIGHT[(Math.floor(seed/7)+attempt-1)%BLOG_LIGHT.length]
+ return {family,scene:focus?.[2]||'Photograph the specific physical task or concrete subject from the article summary in its real setting; invent no generic office scene.',framing,lighting}
+}
+export function creativeBrief({brandSlug,topic,concept='',date='',mode='social',references=[],recentCovers=[],attempt=1,feedback=''}) {
   const refs=approvedCreativeReferences(references)
   const brand=brandSlug==='velo-delivery'?'VELO DELIVERY':'EYAGENCIA'
+  const art=blogArtDirection(topic,concept,date,attempt)
   const visualNotes=refs.map(x=>x.title+': '+x.visualNotes).filter(Boolean).join(' | ')
   // Art directions distilled from the client's own manual premium covers.
   const visualBenchmark=brandSlug==='velo-delivery'
@@ -29,11 +55,12 @@ export function creativeBrief({brandSlug,topic,concept='',date='',mode='social',
     :'Sophisticated ecommerce editorial still-life or human collaboration, deep teal/green, restrained peach and coral accents, luminous realistic objects, studio light and ample uncluttered space, not generic digital brains or flat abstract geometry.'
   return [
     'One PREMIUM high-end editorial commercial PHOTOGRAPH for '+brand+'. '+(mode==='blog-cover'?'Compose a horizontal 3:2 editorial hero, subject safely inside the central 16:9 crop.':'Compose for a portrait or square crop, keeping the focal subject inside the central safe area.'),
-    mode==='blog-cover'?'Real ecommerce workplace, people performing the concrete task in the article; no scales, legal symbols, decorative still life or generic metaphors.':visualBriefForBrand(brandSlug,topic,mode),
-    mode==='blog-cover'?'Deep teal, restrained coral, authentic editorial photography; topic first, aesthetic second.':visualBenchmark,
+    mode==='blog-cover'?'Specific scene direction ('+art.family+'): '+art.scene+' Camera: '+art.framing+'. Lighting: '+art.lighting+'. If the example conflicts with the actual article, the actual subject wins.':visualBriefForBrand(brandSlug,topic,mode),
+    mode==='blog-cover'?'Editorial realism with a varied natural palette; optional restrained teal or coral accent, not a mandatory color cast. Topic first, aesthetic second.':visualBenchmark,
     'Specific article/post topic: '+String(topic).slice(0,180)+'.',
     'Creative concept: '+String(concept).slice(0,330)+'.',
-    mode==='blog-cover'?'Show the actual subject and action: rollback = restoring a previous ecommerce catalog version on a workstation; editorial QA = a human reviewing product content and sources. Distinct scenes for distinct articles.':'',
+    mode==='blog-cover'?'Do not default to a seated person looking at a laptop, a generic office desk, or the same camera angle. Use the concrete task and physical setting; vary people, props, perspective and lighting. Distinct scenes for distinct articles.':'',
+    mode==='blog-cover'&&recentCovers.length?'Recent blog covers are negative references: '+recentCovers.slice(0,3).map(x=>String(x.title||'').slice(0,70)).join('; ')+'. Do not repeat their subjects, settings or composition.':'',
     visualNotes?'Creative references approved by the brand art director (STYLE only, do not copy existing artwork): '+visualNotes+'.':'',
     'A believable physical scene, premium authentic photographic lighting and coherent materials.',
     mode==='blog-cover'?'A distinct physical focal subject, naturally framed with balanced visual space; no title overlay. Photographic realism only, absolutely no illustration, vector or CGI.':'One distinct focal subject placed in the RIGHT THIRD of the frame; LEFT 60% quiet and DARK for large overlaid typography.',
@@ -102,7 +129,7 @@ async function models(){
   const list=await res.json()
   return Array.isArray(list?.data)?list.data:[]
 }
-async function visualReview(apiKey,buffer,topic,brandSlug,references,mode,concept=''){
+async function visualReview(apiKey,buffer,topic,brandSlug,references,mode,concept='',recentCovers=[]){
   const preview=await sharp(buffer).rotate().resize(mode==='blog-cover'?780:520,520,{fit:'cover'}).jpeg({quality:72}).toBuffer()
   const parts=[
     {type:'text',text:[
@@ -110,12 +137,16 @@ async function visualReview(apiKey,buffer,topic,brandSlug,references,mode,concep
       'e tema '+String(topic).slice(0,180)+'. Resumo: '+String(concept).slice(0,260)+'. Se existir FOTO 2, ela é referência de ESTILO, não arte para copiar.',
       'Critérios: cena realista, coerência temática, refinamento fotográfico; reprove ilustração, vetor e CGI.',
       mode==='blog-cover'?'Enquadramento editorial horizontal equilibrado. A ação concreta descrita no título e resumo precisa ser reconhecível; balanças, símbolos jurídicos, objetos decorativos ou metáforas genéricas sem a atividade específica são falha crítica. Sem texto, marcas ou interfaces falsas.':'Protagonista à DIREITA, 60% à esquerda escuro e livre para título; sem texto, números, marcas, logos, watermarks ou interfaces falsas.',
-      mode==='blog-cover'?'Meta 65. Marque critical=true somente para ausência de fotografia realista, cena sem relação com o tema, marca falsa, texto enganoso, deformação grave ou conteúdo impróprio. Composição, estilo, iluminação e texto incidental neutro são observações. Retorne SOMENTE JSON {"critical":boolean,"score":numero_de_0_a_100,"issues":["observação"]}.':'Reprove colagens de objetos deformados e visual genérico. Retorne SOMENTE JSON {"approved":boolean,"score":numero_de_0_a_100,"issues":["problema concreto"]}. Aprovar somente com nota >= 70 e sem violação de posicionamento, texto indevido ou falsa marca.',
+      mode==='blog-cover'?'As imagens adicionais identificadas como CAPA RECENTE são exemplos a NÃO copiar. Se a nova foto repetir substancialmente a cena, enquadramento e sujeito de alguma capa recente, marque critical=true e descreva repetição. Meta 65. Marque critical=true também para ausência de fotografia realista, cena sem relação com o tema, marca falsa, texto enganoso, deformação grave ou conteúdo impróprio. Composição, estilo, iluminação e texto incidental neutro são observações. Retorne SOMENTE JSON {"critical":boolean,"score":numero_de_0_a_100,"issues":["observação"]}.':'Reprove colagens de objetos deformados e visual genérico. Retorne SOMENTE JSON {"approved":boolean,"score":numero_de_0_a_100,"issues":["problema concreto"]}. Aprovar somente com nota >= 70 e sem violação de posicionamento, texto indevido ou falsa marca.',
     ].join(' ')},
     {type:'image_url',image_url:{url:'data:image/jpeg;base64,'+preview.toString('base64')}},
   ]
   const ref=approvedCreativeReferences(references)[0]
   if(ref)parts.push({type:'image_url',image_url:{url:ref.url}})
+  if(mode==='blog-cover')for(const cover of recentCovers.slice(0,3))if(typeof cover.url==='string'&&SANITY_CDN.test(cover.url)){
+    parts.push({type:'text',text:'CAPA RECENTE (não copiar): '+String(cover.title||'').slice(0,100)})
+    parts.push({type:'image_url',image_url:{url:cover.url}})
+  }
   const res=await fetch(GATEWAY+'/chat/completions',{
     method:'POST',headers:{Authorization:'Bearer '+apiKey,'Content-Type':'application/json'},
     body:JSON.stringify({model:VISUAL_REVIEW_MODEL,messages:[{role:'user',content:parts}],
@@ -144,7 +175,7 @@ async function technicalPhotoReview(buffer){
   const stats=await sharp(buffer).resize(128,128,{fit:'fill'}).stats()
   if(stats.channels.slice(0,3).every(x=>x.stdev<10))throw Error('Fotografia sem detalhes')
 }
-export async function generateEditorialPhoto({brandSlug,topic,concept='',date='',mode='social',references=[]}){
+export async function generateEditorialPhoto({brandSlug,topic,concept='',date='',mode='social',references=[],recentCovers=[]}){
   if((mode==='blog-cover'?process.env.CONTENT_AGENT_IMAGE_ENABLED:process.env.SOCIAL_AGENT_IMAGES_ENABLED)!=='true')throw Error('Geracao de imagens desabilitada')
   const apiKey=process.env.AI_GATEWAY_API_KEY||process.env.VERCEL_OIDC_TOKEN
   if(!apiKey)throw Error('Gateway de imagens sem autenticacao')
@@ -158,7 +189,7 @@ export async function generateEditorialPhoto({brandSlug,topic,concept='',date=''
   let feedback='',lastScore=0,estimatedTotal=0,usableFallback=null
   for(let attempt=1;attempt<=MAX_ATTEMPTS;attempt++){
     try{
-    const prompt=creativeBrief({brandSlug,topic,concept,date,mode,references,attempt,feedback})
+    const prompt=creativeBrief({brandSlug,topic,concept,date,mode,references,recentCovers,attempt,feedback})
     const unitPrice=estimatedGptImageCost(entry,config,prompt)
     if(unitPrice===null||unitPrice>config.maxUsd)
       throw Error('Tarifa de imagem sem estimativa valida ou acima do teto aprovado')
@@ -175,7 +206,7 @@ export async function generateEditorialPhoto({brandSlug,topic,concept='',date=''
     if(typeof base64!=='string')throw Error('Imagem nao devolvida pelo modelo')
     const buffer=Buffer.from(base64,'base64')
     await technicalPhotoReview(buffer)
-    const verdict=await visualReview(apiKey,buffer,topic,brandSlug,references,mode,concept)
+    const verdict=await visualReview(apiKey,buffer,topic,brandSlug,references,mode,concept,recentCovers)
     lastScore=verdict.score
     const sample={buffer,model:imageModel,prompt,score:verdict.score,attempts:attempt,maximumEstimatedImageCostUsd:Number(estimatedTotal.toFixed(3))}
     if(verdict.approved)return sample
