@@ -6,9 +6,18 @@ import {isPublicIPv4,hostOf,candidatesFromOsm,discoveryQuery,officialEmails,busi
 
 const USER_AGENT="EYAGENCIA-ProspectAgent/1.0 (+https://eyagencia.com.br/)";
 const MAX_HTML=512*1024;
+const endpoints=["https://overpass.private.coffee/api/interpreter","https://overpass-api.de/api/interpreter","https://maps.mail.ru/osm/tools/overpass/api/interpreter"];
 export async function discover(brand:Brand){
- const {tile,query}=discoveryQuery(brand,Math.floor(Date.now()/86400000));
- const endpoints=["https://overpass.private.coffee/api/interpreter","https://overpass-api.de/api/interpreter","https://maps.mail.ru/osm/tools/overpass/api/interpreter"];
+ const day=Math.floor(Date.now()/86400000);
+ const first=await discoverTile(brand,day,endpoints);
+ if(first.candidates.length||brand!=="EYAGENCIA")return first.candidates;
+ // Only after a valid, empty response, try one additional region with the
+ // provider that just answered. No additional provider fan-out or rate-limit retry.
+ console.info("[prospect-discovery]",{brand,reason:"empty_tile_fallback"});
+ return (await discoverTile(brand,day+1,[first.endpoint])).candidates;
+}
+async function discoverTile(brand:Brand,day:number,endpoints:string[]){
+ const {tile,query}=discoveryQuery(brand,day);
  for(const endpoint of endpoints){
   const provider=new URL(endpoint).hostname;
   try{
@@ -26,7 +35,7 @@ export async function discover(brand:Brand){
    if(!Array.isArray(data?.elements)||data?.remark){console.warn("[prospect-discovery]",{brand,provider,reason:"incomplete_response"});continue;}
    const candidates=candidatesFromOsm(data,brand);
    console.info("[prospect-discovery]",{brand,provider,tile,count:candidates.length});
-   return candidates;
+   return {candidates,endpoint};
   }catch(e){
    if(e instanceof Error&&["discovery_rate_limited","discovery_size","discovery_request_rejected"].includes(e.message))throw e;
    console.warn("[prospect-discovery]",{brand,provider,reason:e instanceof Error?e.name:"unknown"});
