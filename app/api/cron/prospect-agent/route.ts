@@ -3,7 +3,7 @@ import {randomUUID} from "node:crypto";
 import {readSnapshot,writeSnapshot,CrmError} from "@/app/lib/crm-blob";
 import type {Row} from "@/app/lib/crm-model";
 import {buildApproach,type Brand} from "@/app/lib/prospecting";
-import {outreachWindow,outreachRecipient,outreachKey,PILOT_PER_BRAND} from "@/app/lib/prospect-outreach-policy";
+import {outreachWindow,outreachRecipient,outreachKey,PILOT_PER_BRAND,canRetryDiscovery} from "@/app/lib/prospect-outreach-policy";
 import {sendFirstContact,type OutreachMessage} from "@/app/lib/prospect-outreach-mail";
 import {sameBusiness,prospectDraft} from "@/app/lib/prospect-agent-model";
 import {discover,verifyCandidate,auditCandidate} from "@/app/lib/prospect-agent-network";
@@ -32,19 +32,26 @@ export async function GET(request:Request){
  if(!outreachWindow(new Date()))return json({skipped:"outside_commercial_window",sent:0});
  const key=process.env.EY_PAGESPEED_API_KEY;if(!key)return json({error:"pagespeed_key_missing"},503);
  const date=new Date().toISOString().slice(0,10);
- const lockPath="ey-crm/prospect-agent/runs/"+date+".json";
+ const primaryPath="ey-crm/prospect-agent/runs/"+date+".json";
+ const retry=new URL(request.url).searchParams.get("retry")==="1";
+ const lockPath=retry?"ey-crm/prospect-agent/runs/"+date+"-retry.json":primaryPath;
  let sent=0;
  try{
   const cfg=config(),initial=await snapshot(cfg);
-  // Claim one run per UTC day. No retry after uncertain writes or a partial run.
+  // A single EYAGENCIA retry is allowed only after an empty, completed primary run.
+  if(retry){
+   const previous=await readSnapshot(primaryPath,cfg);
+   if(previous?.rows.length!==1||!canRetryDiscovery(previous.rows[0],date))return json({skipped:"retry_not_safe",date});
+  }
+  // Each slot is claimed atomically. No retry after uncertain writes or a partial run.
   // Store no email bodies or credentials in the ledger.
   if(await readSnapshot(lockPath,cfg))return json({skipped:"already_claimed",date});
   try{await writeSnapshot([{date,state:"claimed"}],cfg,lockPath);}catch(e){if(e instanceof CrmError&&e.status===409)return json({skipped:"already_claimed",date});throw e;}
-  const brands:Brand[]=["EYAGENCIA","VELO"];
+  const brands:Brand[]=retry?["EYAGENCIA"]:["EYAGENCIA","VELO"];
   const results=await Promise.all(brands.map(async brand=>{
    let discovered=0,verified=0,audited=0;
    try{
-    const all=await discover(brand);
+    const all=await discover(brand,retry?2:0);
     const eligible=all.filter(c=>!sameBusiness(initial.all,c));
     discovered=eligible.length;
     const day=Math.floor(Date.now()/86400000);
@@ -107,7 +114,7 @@ export async function GET(request:Request){
     try{await writeSnapshot(nextRows,cfg,path,after.version);}catch{console.warn("[prospect-agent] crm_reconciliation_required",{date,brand:r.brand,rowId,state:outcome.state});}
    }
   }
-  const summary={date,added,results:results.map(({row,message,...rest})=>rest),sent,sentByBrand,sentCopies};
+  const summary={date,retry,added,results:results.map(({row,message,...rest})=>rest),sent,sentByBrand,sentCopies};
   const ledger=await readSnapshot(lockPath,cfg);if(ledger)await writeSnapshot([{...summary,state:"completed"}],cfg,lockPath,ledger.version);
   console.info("[prospect-agent]",summary);return json(summary);
  }catch(e){const code=e instanceof CrmError?"storage_conflict_or_unavailable":e instanceof Error&&["crm_not_initialized","archive_invalid","storage_unavailable","write_not_verified"].includes(e.message)?e.message:"run_failed";console.warn("[prospect-agent]",{date,code,sent});return json({error:code,date,sent,partial:true},503);}
