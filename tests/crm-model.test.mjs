@@ -162,3 +162,11 @@ test("SDR: bounded geographic cells and distinct brand filters",()=>{
  assert.match(discoveryQuery("EYAGENCIA",0).query,/clothes\|furniture/);
  assert.match(cells[0].query,/out tags 80/);
 });
+
+import {canRetryDiscovery} from "../app/lib/prospect-outreach-policy.ts";
+test("SDR retry only after a completed empty run, never after an audit, rate limit or send",()=>{
+ const date="2026-12-09";const run={date,state:"completed",added:0,sent:0,results:[{brand:"EYAGENCIA",verified:0,audited:0,reason:"discovery_unavailable"},{brand:"VELO",verified:0,audited:0,reason:"no_verified_contact"}]};
+ assert.equal(canRetryDiscovery(run,date),true);
+ for(const patch of [{state:"claimed"},{added:1},{sent:1},{date:"2026-12-08"},{results:[run.results[0]]},{results:[{...run.results[0],reason:"discovery_rate_limited"},run.results[1]]},{results:[{...run.results[0],audited:1},run.results[1]]}])assert.equal(canRetryDiscovery({...run,...patch},date),false);
+ assert.equal(canRetryDiscovery(null,date),false);
+});
