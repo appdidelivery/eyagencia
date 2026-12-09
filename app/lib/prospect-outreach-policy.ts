@@ -16,3 +16,14 @@ export function outreachKey(site:string){
  const host=hostOf(site);if(!host)throw Error("invalid_outreach_domain");
  return createHash("sha256").update(host).digest("hex");
 }
+
+// Only a conclusively completed run with no CRM additions or sends is retryable.
+// Never retry a partial run, an attempted send, a rate limit or an audit failure.
+export function canRetryDiscovery(value:unknown,date:string){
+ if(!value||typeof value!=="object")return false;
+ const r=value as {date?:unknown;state?:unknown;added?:unknown;sent?:unknown;results?:unknown};
+ if(r.date!==date||r.state!=="completed"||r.added!==0||r.sent!==0||!Array.isArray(r.results)||r.results.length!==2)return false;
+ const ey=r.results.find(x=>x?.brand==="EYAGENCIA");
+ const velo=r.results.find(x=>x?.brand==="VELO");
+ return !!ey&&!!velo&&ey.audited===0&&ey.verified===0&&["discovery_unavailable","no_verified_contact"].includes(ey.reason)&&velo.audited===0&&velo.verified===0&&["discovery_unavailable","no_verified_contact"].includes(velo.reason);
+}
