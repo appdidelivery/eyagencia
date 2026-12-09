@@ -7,14 +7,14 @@ import {isPublicIPv4,hostOf,candidatesFromOsm,discoveryQuery,officialEmails,busi
 const USER_AGENT="EYAGENCIA-ProspectAgent/1.0 (+https://eyagencia.com.br/)";
 const MAX_HTML=512*1024;
 const endpoints=["https://overpass.private.coffee/api/interpreter","https://overpass-api.de/api/interpreter","https://maps.mail.ru/osm/tools/overpass/api/interpreter"];
-export async function discover(brand:Brand){
- const day=Math.floor(Date.now()/86400000);
+export async function discover(brand:Brand,offset=0){
+ const day=Math.floor(Date.now()/86400000)+offset;
  const first=await discoverTile(brand,day,endpoints);
  if(first.candidates.length||brand!=="EYAGENCIA")return first.candidates;
- // Only after a valid, empty response, try one additional region with the
- // provider that just answered. No additional provider fan-out or rate-limit retry.
+ // One additional region, preferring the working provider. On transient
+ // provider failures, the remaining providers may be tried; 429 stays fail-closed.
  console.info("[prospect-discovery]",{brand,reason:"empty_tile_fallback"});
- return (await discoverTile(brand,day+1,[first.endpoint])).candidates;
+ return (await discoverTile(brand,day+1,[first.endpoint,...endpoints.filter(e=>e!==first.endpoint)])).candidates;
 }
 async function discoverTile(brand:Brand,day:number,endpoints:string[]){
  const {tile,query}=discoveryQuery(brand,day);
