@@ -1,10 +1,11 @@
 import {createHash} from "node:crypto";
 import {hostOf} from "./prospect-agent-model.ts";
 export const PILOT_PER_BRAND=1;
-export function outreachWindow(now:Date){
+export function outreachWindow(now:Date,recovery=false){
  const weekday=new Intl.DateTimeFormat("en-US",{timeZone:"America/Sao_Paulo",weekday:"short"}).format(now);
  const hour=Number(new Intl.DateTimeFormat("en-GB",{timeZone:"America/Sao_Paulo",hour:"2-digit",hourCycle:"h23"}).format(now));
- return ["Mon","Tue","Wed"].includes(weekday)&&hour>=9&&hour<12;
+ const date=now.toISOString().slice(0,10);
+ return hour>=9&&hour<12&&(recovery?["2026-12-10","2026-12-11"].includes(date)&&["Thu","Fri"].includes(weekday):["Mon","Tue","Wed"].includes(weekday));
 }
 // Only functional commercial addresses on the verified official company domain.
 // Reservation, ordering, support and named personal mailboxes are excluded.
