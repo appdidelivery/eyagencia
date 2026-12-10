@@ -1,6 +1,6 @@
 "use client";
 import {useEffect,useState} from "react";
-import {blank,modules,todayBR,type Item,type Row} from "../lib/crm-model";
+import {blank,modules,todayBR,prospectReturnDue,type Item,type Row} from "../lib/crm-model";
 import {buildApproach,publicSite,prospectBlocked,PROSPECT_SENDER,type Brand,type Audit,type Finding} from "../lib/prospecting";
 export default function Prospecting({rows,company,busy,save,edit}:{rows:Row[];company:string;busy:boolean;save:(item:Item,id:string|null)=>Promise<boolean>;edit:(row:Row)=>void}){
  const [brand,setBrand]=useState<Brand>(company==="VELO"?"VELO":"EYAGENCIA"),[name,setName]=useState(""),[email,setEmail]=useState(""),[source,setSource]=useState(""),[site,setSite]=useState(""),[manual,setManual]=useState(""),[manualUrl,setManualUrl]=useState(""),[findings,setFindings]=useState<Finding[]>([]),[audit,setAudit]=useState<Audit|null>(null),[working,setWorking]=useState(false),[error,setError]=useState(""),[notice,setNotice]=useState(""),[confirmed,setConfirmed]=useState(false);
@@ -9,7 +9,7 @@ export default function Prospecting({rows,company,busy,save,edit}:{rows:Row[];co
  const [verifying,setVerifying]=useState(false); const [segment,setSegment]=useState(""); const [returnDates,setReturnDates]=useState<Record<string,string>>({});
  const [query,setQuery]=useState(""),[priority,setPriority]=useState(""),[dueOnly,setDueOnly]=useState(false);
  const today=todayBR();
- const visible=pool.filter(r=>(!priority||r.priority===priority)&&(!dueOnly||Boolean(r.followUpDate&&r.followUpDate<=today&&!["convertido","descartado","não contatar","respondeu"].includes(r.status)))&&(!query.trim()||[r.title,r.email,r.phone,r.service,r.unit,r.url].some(v=>v?.toLowerCase().includes(query.trim().toLowerCase()))));
+ const visible=pool.filter(r=>(!priority||r.priority===priority)&&(!dueOnly||prospectReturnDue(r,today))&&(!query.trim()||[r.title,r.email,r.phone,r.service,r.unit,r.url].some(v=>v?.toLowerCase().includes(query.trim().toLowerCase()))));
  const blocked=prospectBlocked(rows,email);
  const draft=name.trim()&&findings.length?buildApproach(activeBrand,name,findings):null;
  const ready=Boolean(draft&&email.trim()&&source.trim()&&confirmed&&!blocked);
