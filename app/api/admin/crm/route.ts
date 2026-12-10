@@ -94,10 +94,13 @@ function validate(input:unknown,rows:RecordData[],existing?:Row):Item{
  if(!["baixa","normal","alta","urgente"].includes(priority))throw new CrmError("Prioridade inválida.",400);
  const email=string("email",180,true),phone=string("phone",50,true),owner=string("owner",150,true),service=string("service",250,true),source=string("source",150,true),nextAction=string("nextAction",500,true),time=string("time",5,true),referenceId=string("referenceId",100,true);
  if(email&&!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))throw new CrmError("E-mail inválido.",400);
+ const followUpDate=v.followUpDate===undefined?(existing?.followUpDate||""):string("followUpDate",10,true);
+ if(followUpDate&&(!validDate(followUpDate)||kind!=="prospect"))throw new CrmError("Data de retorno inválida.",400);
  if(kind==="prospect"){
   if(!email||!company||!source||!notes||!url)throw new CrmError("Prospecção exige empresa, e-mail, fonte e diagnóstico.",400);
   try{publicSite(url);publicSite(source);}catch{throw new CrmError("Informe fontes HTTPS públicas válidas.",400);}
   if(!existing){if(status!=="em revisão"||prospectBlocked(rows,email))throw new CrmError("Contato duplicado, ativo ou bloqueado. Revise o histórico.",409);}
+  if(existing&&existing.company!==company)throw new CrmError("A marca de uma oportunidade existente não pode ser alterada.",409);
   if(existing?.status==="não contatar"&&(status!=="não contatar"||email.toLowerCase()!==(existing.email||"").toLowerCase()))throw new CrmError("Oposição registrada: mantenha o bloqueio de contato.",409);
   if(existing&&email.toLowerCase()!==(existing.email||"").toLowerCase()&&prospectBlocked(rows,email,existing.id))throw new CrmError("Contato duplicado ou bloqueado.",409);
  }
@@ -120,7 +123,7 @@ function validate(input:unknown,rows:RecordData[],existing?:Row):Item{
  if(existing&&rows.some(r=>r.referenceId===existing.id)&&(existing.clientId!==clientId||companyOf(existing,rows)!==(company||rows.find(r=>r.kind==="client"&&r.id===clientId)?.company||"")))throw new CrmError("Registro possui vínculos; revise a empresa e o cliente antes de alterar.",400);
  if(kind==="monthly"&&existing&&sumReceived(rows,existing.id)>amountCents)throw new CrmError("Valor menor que os recebimentos vinculados.",400);
  if(kind==="monthly"&&existing&&status==="cancelada"&&rows.some(r=>r.kind==="payment"&&r.referenceId===existing.id&&r.status==="recebido"))throw new CrmError("Revise recebimentos vinculados antes de cancelar.",400);
- return {kind,title,clientId,unit,status,date,notes,url,amountCents,company,period,paidDate,startDate,endDate,recurring,referenceId,owner,priority,email,phone,service,source,nextAction,time};
+ return {kind,title,clientId,unit,status,date,notes,url,amountCents,company,period,paidDate,startDate,endDate,recurring,referenceId,owner,priority,email,phone,service,source,nextAction,followUpDate:["convertido","descartado","não contatar","respondeu"].includes(status)?"":followUpDate,time};
 }
 function sumReceived(rows:Row[],id:string,exclude?:string){return rows.filter(r=>r.kind==="payment"&&r.referenceId===id&&r.id!==exclude&&r.status==="recebido").reduce((n,r)=>n+r.amountCents,0)}
 export async function GET(request:Request){
