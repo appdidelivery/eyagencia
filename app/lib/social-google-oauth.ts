@@ -56,19 +56,26 @@ async function readPending(sub:string){
 }
 async function youtubeCandidates(token:string){
  const candidates=new Map<string,{target:string;label:string}>()
+ const seenPages=new Set<string>()
  let page=''
  for(let i=0;i<5;i++){
   const url=new URL('https://www.googleapis.com/youtube/v3/channels')
-  url.search=new URLSearchParams({part:'snippet',mine:'true',maxResults:'50',...(page?{pageToken:page}:{})}).toString()
+  url.search=new URLSearchParams({part:'id,snippet',mine:'true',maxResults:'50',...(page?{pageToken:page}:{})}).toString()
   const data=await googleJson(url.toString(),token)
-  if(!Array.isArray(data.items))throw Error('channel_identity_not_unique')
-  for(const item of data.items){
-   if(/^UC[A-Za-z0-9_-]{22}$/.test(item?.id||'')&&typeof item?.snippet?.title==='string')candidates.set(item.id,{target:item.id,label:item.snippet.title})
+  const items=Array.isArray(data?.items)?data.items:(data?.items==null&&data?.pageInfo?.totalResults===0?[]:null)
+  console.info('[social-youtube] discovery',{page:i+1,items:items?.length??null,total:typeof data?.pageInfo?.totalResults==='number'?data.pageInfo.totalResults:null,next:typeof data?.nextPageToken==='string'&&Boolean(data.nextPageToken)})
+  if(!items)throw Error('youtube_response_invalid')
+  for(const item of items){
+   if(!/^UC[A-Za-z0-9_-]{22}$/.test(item?.id||'')||typeof item?.snippet?.title!=='string'||!item.snippet.title.trim())throw Error('youtube_response_invalid')
+   candidates.set(item.id,{target:item.id,label:item.snippet.title})
   }
+  if(data.nextPageToken!=null&&typeof data.nextPageToken!=='string')throw Error('youtube_pagination_incomplete')
   page=data.nextPageToken||''
   if(!page)return [...candidates.values()]
+  if(seenPages.has(page))throw Error('youtube_pagination_incomplete')
+  seenPages.add(page)
  }
- throw Error('channel_identity_not_unique')
+ throw Error('youtube_pagination_incomplete')
 }
 async function pendingAccess(refresh:string){
  const res=await fetch('https://oauth2.googleapis.com/token',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams({client_id:googleClientId(),client_secret:googleClientSecret(),grant_type:'refresh_token',refresh_token:refresh}),cache:'no-store',redirect:'error',signal:AbortSignal.timeout(15000)})
@@ -189,6 +196,8 @@ export async function finishSocialOAuth(request:Request){
   return result('connected')
  }catch(error){
   const reason=error instanceof Error?error.message:'unknown'
-  return result(/^(channel_identity_not_unique|location_identity_not_unique|existing_target_mismatch|google_http_\d+|private_storage_missing|account_pagination_incomplete|location_pagination_incomplete)$/.test(reason)?reason:'connection_failed')
+  const safeReason=/^(channel_identity_not_unique|location_identity_not_unique|existing_target_mismatch|google_http_\d+|private_storage_missing|account_pagination_incomplete|location_pagination_incomplete|youtube_response_invalid|youtube_pagination_incomplete)$/.test(reason)?reason:'connection_failed'
+  console.warn('[social-google] callback_failed',{reason:safeReason})
+  return result(safeReason)
  }
 }
