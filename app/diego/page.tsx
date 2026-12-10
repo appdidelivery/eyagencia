@@ -29,12 +29,21 @@ type LiveLink = {
   icon: string;
   label?: string;
   featured?: boolean;
-  brand?: "ey" | "velo" | "btc";
+  brand?: "ey" | "velo" | "btc" | "book";
   logo?: string;
   spotlight?: boolean;
 };
 
 const publishedLinks: LiveLink[] = [
+  {
+    title: "Reserve o livro do Sidão · A Defesa Mais Importante",
+    subtitle: "Um projeto editorial e digital do qual faço parte. Uma história real de futebol, fé e recomeços. Pré-reserva gratuita, sem pagamento agora.",
+    href: "https://sidao12.com.br/pre-venda?utm_source=diego_bio&utm_medium=referral&utm_campaign=lancamento_livro",
+    icon: "▥",
+    label: "MEUS PROJETOS · PRÉ-RESERVA ABERTA",
+    spotlight: true,
+    brand: "book"
+  },
   {
     title: "EyAgencia · minha agência",
     subtitle: "Estratégia digital, e-commerce, SEO e performance",
@@ -99,16 +108,7 @@ const publishedLinks: LiveLink[] = [
   },
 ];
 
-const upcoming = [
-  {
-    title: "A Defesa Mais Importante",
-    subtitle: "",
-    icon: "◫",
-    phase: "Em breve"
-  },
-];
-
-const bioLinkIds = ["eyagencia", "velo_delivery", "btc21", "livros", "playlist", "coleta_projeto", "academia_ia", "projetos"];
+const bioLinkIds = ["livro_sidao_reserva", "eyagencia", "velo_delivery", "btc21", "livros", "playlist", "coleta_projeto", "academia_ia", "projetos"];
 
 function LiveCard({ item, position }: { item: LiveLink; position: number }) {
   const external = item.href.startsWith("https://");
@@ -117,7 +117,7 @@ function LiveCard({ item, position }: { item: LiveLink; position: number }) {
       linkId={bioLinkIds[position - 1] || "outro"}
       position={position}
       href={item.href}
-      className={[item.featured ? styles.featuredCard : item.spotlight ? styles.spotlightCard : styles.linkCard, item.brand === "ey" ? styles.eyCard : item.brand === "velo" ? styles.veloCard : item.brand === "btc" ? styles.btcCard : ""].filter(Boolean).join(" ")}
+      className={[item.featured ? styles.featuredCard : item.spotlight ? styles.spotlightCard : styles.linkCard, item.brand === "ey" ? styles.eyCard : item.brand === "velo" ? styles.veloCard : item.brand === "btc" ? styles.btcCard : item.brand === "book" ? styles.bookCard : ""].filter(Boolean).join(" ")}
       target={external ? "_blank" : undefined}
       rel={external ? "noopener noreferrer" : undefined}
     >
@@ -234,25 +234,7 @@ export default function DiegoBioPage() {
               <div className={styles.cardList}>{publishedLinks.map((item, index) => <LiveCard key={item.title} item={item} position={index + 1} />)}</div>
             </section>
 
-            <section className={styles.linkSection} aria-labelledby="soon-title">
-              <div className={styles.sectionHead}>
-                <h2 id="soon-title">Meu próximo livro</h2>
-                <span className={styles.building}>EM DESENVOLVIMENTO</span>
-              </div>
-              <div className={styles.cardList}>
-                {upcoming.map(item => (
-                  <div key={item.title} className={styles.upcomingCard} aria-disabled="true">
-                    <span className={styles.mutedIcon} aria-hidden="true">{item.icon}</span>
-                    <span className={styles.cardText}>
-                      <strong>{item.title}</strong>
-                      {item.subtitle ? <small>{item.subtitle}</small> : null}
-                    </span>
-                    <span className={styles.soonBadge}>{item.phase}</span>
-                  </div>
-                ))}
-              </div>
-              <p className={styles.soonNote}>O livro será disponibilizado aqui quando estiver pronto.</p>
-            </section>
+
           </div>
         </main>
 

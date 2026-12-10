@@ -44,3 +44,6 @@
 .btcCard .cardIcon{background:#f7931a;color:white;font-family:Georgia,serif;font-size:31px;border-color:#ffb34e;border-radius:50%;transform:rotate(10deg)}
 .btcCard .cardKicker,.btcCard .cardArrow{color:#ffb45b}.btcCard .cardText small{color:#ead1b0}.btcCard .activeMark{color:#ffb45b;border-color:#f7931a;background:#f7931a22}
 @media(max-width:480px){.eyCard .cardIcon,.veloCard .cardIcon{flex-basis:58px;width:58px;height:42px}.eyCard,.veloCard,.btcCard{gap:9px;padding:12px 10px}}
+
+/* Destaque editorial Sidão: mantém a identidade do livro no biolink. */
+.bookCard{background:linear-gradient(125deg,#21180c,#100e0b 70%);border:1px solid #9a7133;color:#fff7e6;box-shadow:0 10px 26px rgba(130,88,24,.18)}.bookCard:hover,.bookCard:focus-visible{border-color:#eac36d;background:linear-gradient(125deg,#38260e,#17120c 70%)}.bookCard .cardIcon{background:#35250f;border-color:#a37838;color:#f1c778}.bookCard .cardKicker,.bookCard .cardArrow{color:#f0c879}.bookCard .cardText small{color:#e2cfab}.bookCard .activeMark{color:#ffe4a2;background:#3e2c12;border-color:#977138}
