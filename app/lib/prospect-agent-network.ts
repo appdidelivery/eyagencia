@@ -89,7 +89,11 @@ export async function verifyCandidate(c:Candidate):Promise<VerifiedCandidate|nul
   if(page.status!==200||!businessMentioned(page.body,c.name))return null;
   const first=officialEmails(page.body,c.site)[0];
   if(first)return {...c,email:first,source:c.site};
-  for(const source of contactLinks(page.body,c.site)){
+  // The operator-curated source must still be on the same origin, HTTPS,
+  // subject to the same DNS/TLS, robots and explicit mailto checks.
+  const direct=c.discovery!==c.site&&new URL(c.discovery).origin===u.origin?c.discovery:null;
+  const sources=direct?[direct]:contactLinks(page.body,c.site);
+  for(const source of sources){
    if(!robotsAllows(robots.body,new URL(source).pathname)||hostOf(source)!==hostOf(c.site))continue;
    const contact=await fetchPage(source);
    if(contact.status!==200)continue;
