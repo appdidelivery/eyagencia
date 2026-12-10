@@ -170,3 +170,14 @@ test("SDR retry only after a completed empty run, never after an audit, rate lim
  for(const patch of [{state:"claimed"},{added:1},{sent:1},{date:"2026-12-08"},{results:[run.results[0]]},{results:[{...run.results[0],reason:"discovery_rate_limited"},run.results[1]]},{results:[{...run.results[0],audited:1},run.results[1]]}])assert.equal(canRetryDiscovery({...run,...patch},date),false);
  assert.equal(canRetryDiscovery(null,date),false);
 });
+
+import {candidatesFromOfficialSites} from "../app/lib/prospect-agent-model.ts";
+test("SDR recuperação restrita a 10 e 11 dezembro, 9h-12h de Brasília",()=>{
+ for(const date of ["2026-12-10","2026-12-11"]){assert.equal(outreachWindow(new Date(date+"T13:40:00Z"),true),true);assert.equal(outreachWindow(new Date(date+"T13:40:00Z")),false);assert.equal(outreachWindow(new Date(date+"T15:00:00Z"),true),false);}
+ assert.equal(outreachWindow(new Date("2026-12-17T13:40:00Z"),true),false);assert.equal(outreachWindow(new Date("2027-12-10T13:40:00Z"),true),false);assert.equal(outreachWindow(new Date("2026-12-14T12:10:00Z"),true),false);
+});
+test("SDR fila de sites oficiais valida origem, deduplica e limita escopo",()=>{
+ const item={name:"Loja Teste",site:"https://loja.com.br/",discovery:"https://loja.com.br/contato"};
+ assert.deepEqual(candidatesFromOfficialSites(JSON.stringify([item,item,{...item,discovery:"https://outro.com.br/"},{...item,site:"http://loja.com.br/"}])),[{...item,brand:"EYAGENCIA"}]);
+ assert.deepEqual(candidatesFromOfficialSites("not json"),[]);assert.deepEqual(candidatesFromOfficialSites(JSON.stringify(Array(17).fill(item))),[]);
+});
