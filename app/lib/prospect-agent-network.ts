@@ -1,4 +1,5 @@
 import {request} from "node:https";
+import {outreachRecipient} from "./prospect-outreach-policy";
 import {Resolver} from "node:dns/promises";
 import {checkServerIdentity} from "node:tls";
 import {publicSite,interpretAudit,type Brand} from "./prospecting";
@@ -87,7 +88,7 @@ export async function verifyCandidate(c:Candidate):Promise<VerifiedCandidate|nul
   if(!robotsAllows(robots.body,u.pathname))return null;
   const page=await fetchPage(c.site);
   if(page.status!==200||!businessMentioned(page.body,c.name))return null;
-  const first=officialEmails(page.body,c.site)[0];
+  const first=officialEmails(page.body,c.site).find(e=>outreachRecipient(e,c.site));
   if(first)return {...c,email:first,source:c.site};
   // The operator-curated source must still be on the same origin, HTTPS,
   // subject to the same DNS/TLS, robots and explicit mailto checks.
@@ -97,7 +98,7 @@ export async function verifyCandidate(c:Candidate):Promise<VerifiedCandidate|nul
    if(!robotsAllows(robots.body,new URL(source).pathname)||hostOf(source)!==hostOf(c.site))continue;
    const contact=await fetchPage(source);
    if(contact.status!==200)continue;
-   const email=officialEmails(contact.body,c.site)[0];
+   const email=officialEmails(contact.body,c.site).find(e=>outreachRecipient(e,c.site));
    if(email)return {...c,email,source};
   }
  }catch{}

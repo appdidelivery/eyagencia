@@ -195,3 +195,11 @@ test("retorno vencido só para oportunidades elegíveis, nunca oposição ou res
  for(const status of ["não contatar","descartado","respondeu","convertido","em revisão"])assert.equal(prospectReturnDue({...row,status},"2026-12-15"),false);
  assert.equal(prospectReturnDue({...row,followUpDate:undefined},"2026-12-15"),false);
 });
+
+import {normalizeQueue,combineQueue,candidateBatch} from "../app/lib/prospect-queue.ts";
+test("fila oficial preserva origem, deduplica e não aceita domínio divergente",()=>{
+ const a={name:"Loja Alfa",site:"https://alfa.com.br/",discovery:"https://alfa.com.br/contato"},b={name:"Loja Beta",site:"https://beta.com.br/",discovery:"https://beta.com.br/"};
+ const q=normalizeQueue([a,a,b]);assert.equal(q.length,2);assert.equal(combineQueue(q,normalizeQueue([b])).length,2);
+ assert.throws(()=>normalizeQueue([{...a,discovery:b.site}]));assert.throws(()=>normalizeQueue(Array(81).fill(a)));
+ assert.deepEqual(candidateBatch(q,1,1),[q[1]]);assert.deepEqual(candidateBatch(q,2,1),[q[0]]);
+});
