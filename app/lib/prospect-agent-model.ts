@@ -22,6 +22,23 @@ export function discoveryQuery(brand:Brand,day:number){
  const query='[out:json][timeout:12];(nwr'+selector+'["name"]["website"~"^https://"]('+bbox+');nwr'+selector+'["name"]["contact:website"~"^https://"]('+bbox+'););out tags 80;';
  return {tile,bbox,query};
 }
+// A small operator-curated list of independently sourced official websites.
+// Never accept email addresses, credentials, or data copied from a restricted maps service.
+export function candidatesFromOfficialSites(raw:string|undefined):Candidate[]{
+ if(!raw||raw.length>12000)return [];
+ let input:unknown;try{input=JSON.parse(raw);}catch{return [];}
+ if(!Array.isArray(input)||input.length>16)return [];
+ const result:Candidate[]=[];const seen=new Set<string>();
+ for(const item of input){
+  if(!item||typeof item!=="object"||typeof item.name!=="string"||typeof item.site!=="string"||typeof item.discovery!=="string")continue;
+  const name=item.name.trim();if(name.length<3||name.length>180||/[\x00-\x1f\x7f]/.test(name))continue;
+  try{const site=publicSite(item.site),discovery=publicSite(item.discovery),host=hostOf(site);
+   if(!host||site.length>150||discovery.length>150||new URL(site).origin!==new URL(discovery).origin||seen.has(host)||["eyagencia.com.br","velodelivery.com.br","instagram.com","facebook.com","linktr.ee","wa.me","ifood.com.br","google.com","google.com.br"].some(d=>host===d||host.endsWith("."+d)))continue;
+   seen.add(host);result.push({name,site,discovery,brand:"EYAGENCIA"});
+  }catch{}
+ }
+ return result;
+}
 export function candidatesFromOsm(data:unknown,brand:Brand):Candidate[]{
  const elements=(data as {elements?:unknown[]})?.elements;if(!Array.isArray(elements))return [];
  const result:Candidate[]=[];const seen=new Set<string>();
@@ -60,7 +77,7 @@ export function sameBusiness(rows:Row[],c:Candidate,email=""){
 export function prospectDraft(c:VerifiedCandidate,audit:Audit,now:string,id:string):Row|null{
  if(!audit.findings.length||hostOf(audit.url)!==hostOf(c.site)||hostOf(c.source)!==hostOf(c.site)||c.source.length>150||!role.test(c.email.split("@")[0]||"")||c.email.split("@")[1]!==hostOf(c.site))return null;
  const draft=buildApproach(c.brand,c.name,audit.findings.slice(0,3));
- const notes=[draft.report,"Medição mobile: performance "+(audit.scores.performance??"n/d")+"; SEO "+(audit.scores.seo??"n/d")+"; acessibilidade "+(audit.scores.accessibility??"n/d"),"Descoberta: "+c.discovery+" · © contribuidores OpenStreetMap (https://www.openstreetmap.org/copyright)","Fonte pública do e-mail: "+c.source,"REMETENTE CORPORATIVO: "+draft.sender,"ASSUNTO: "+draft.subject,draft.body,"FOLLOW-UP (rascunho; não programado): "+draft.followup].join("\n\n");
+ const notes=[draft.report,"Medição mobile: performance "+(audit.scores.performance??"n/d")+"; SEO "+(audit.scores.seo??"n/d")+"; acessibilidade "+(audit.scores.accessibility??"n/d"),"Descoberta: "+c.discovery+(hostOf(c.discovery)==="openstreetmap.org"?" · © contribuidores OpenStreetMap (https://www.openstreetmap.org/copyright)":" · site oficial verificado"),"Fonte pública do e-mail: "+c.source,"REMETENTE CORPORATIVO: "+draft.sender,"ASSUNTO: "+draft.subject,draft.body,"FOLLOW-UP (rascunho; não programado): "+draft.followup].join("\n\n");
  if(notes.length>5000)return null;
  return {...blank("prospect"),id,title:c.name,company:c.brand,email:c.email,url:c.site,source:c.source,notes,priority:draft.priority,owner:"Agente de prospecção",status:"em revisão",nextAction:"Validar histórico, pertinência e oposição antes do primeiro contato.",createdAt:now,updatedAt:now,createdBy:"agent:prospect",updatedBy:"agent:prospect"};
 }
