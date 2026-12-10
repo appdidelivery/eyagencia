@@ -47,3 +47,6 @@
 
 /* Destaque editorial Sidão: mantém a identidade do livro no biolink. */
 .bookCard{background:linear-gradient(125deg,#21180c,#100e0b 70%);border:1px solid #9a7133;color:#fff7e6;box-shadow:0 10px 26px rgba(130,88,24,.18)}.bookCard:hover,.bookCard:focus-visible{border-color:#eac36d;background:linear-gradient(125deg,#38260e,#17120c 70%)}.bookCard .cardIcon{background:#35250f;border-color:#a37838;color:#f1c778}.bookCard .cardKicker,.bookCard .cardArrow{color:#f0c879}.bookCard .cardText small{color:#e2cfab}.bookCard .activeMark{color:#ffe4a2;background:#3e2c12;border-color:#977138}
+
+/* Capa oficial em proporção original, sem recorte. */
+.bookCard .cardIcon{flex:0 0 64px;width:64px;height:94px;padding:0;border-radius:5px;overflow:hidden;background:#0c0a06;box-shadow:0 4px 14px #0006}.bookCard .cardIcon img{display:block;width:100%;height:100%;object-fit:contain;border-radius:4px}.bookCard{min-height:122px}@media(max-width:480px){.bookCard .cardIcon{flex-basis:52px;width:52px;height:77px}.bookCard{min-height:105px}}

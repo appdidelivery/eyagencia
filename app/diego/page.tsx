@@ -42,7 +42,8 @@ const publishedLinks: LiveLink[] = [
     icon: "▥",
     label: "MEUS PROJETOS · PRÉ-RESERVA ABERTA",
     spotlight: true,
-    brand: "book"
+    brand: "book",
+    logo: "/diego/livro-sidao-capa.webp"
   },
   {
     title: "EyAgencia · minha agência",
@@ -121,7 +122,7 @@ function LiveCard({ item, position }: { item: LiveLink; position: number }) {
       target={external ? "_blank" : undefined}
       rel={external ? "noopener noreferrer" : undefined}
     >
-      <span className={styles.cardIcon} aria-hidden="true">{item.logo ? <Image src={item.logo} alt="" width={62} height={42} unoptimized /> : item.icon}</span>
+      <span className={styles.cardIcon} aria-hidden="true">{item.logo ? <Image src={item.logo} alt="" width={item.brand === "book" ? 68 : 62} height={item.brand === "book" ? 101 : 42} unoptimized={item.brand !== "book"} /> : item.icon}</span>
       <span className={styles.cardText}>
         {item.label ? <span className={styles.cardKicker}>{item.label}</span> : null}
         <strong>{item.title}</strong>
