@@ -5,7 +5,8 @@ import {nextProspectReturnDate,type Row} from "@/app/lib/crm-model";
 import {buildApproach,type Brand} from "@/app/lib/prospecting";
 import {outreachWindow,outreachRecipient,outreachKey,PILOT_PER_BRAND,canRetryDiscovery} from "@/app/lib/prospect-outreach-policy";
 import {sendFirstContact,type OutreachMessage} from "@/app/lib/prospect-outreach-mail";
-import {sameBusiness,prospectDraft,candidatesFromOfficialSites} from "@/app/lib/prospect-agent-model";
+import {sameBusiness,prospectDraft,candidatesFromOfficialSites,type Candidate} from "@/app/lib/prospect-agent-model";
+import {QUEUE_PATH,normalizeQueue,combineQueue,candidateBatch} from "@/app/lib/prospect-queue";
 import {discover,verifyCandidate,auditCandidate} from "@/app/lib/prospect-agent-network";
 export const runtime="nodejs";
 export const dynamic="force-dynamic";
@@ -54,21 +55,22 @@ export async function GET(request:Request){
   const results=await Promise.all(brands.map(async brand=>{
    let discovered=0,verified=0,audited=0;
    try{
-    // Emergency recovery does not query a restricted maps provider.
-    // Outside recovery, the curated queue is a fallback only after unavailable/empty discovery.
-    const curated=brand==="EYAGENCIA"?candidatesFromOfficialSites(process.env.EY_PROSPECT_OFFICIAL_SITES):[];
-    let all;
+    // Preserve the existing configured queue; allow private CRM additions.
+    // Never import restricted maps data or retry a rate-limited provider.
+    const managed=brand==="EYAGENCIA"?normalizeQueue((await readSnapshot<Candidate>(QUEUE_PATH,cfg))?.rows||[]):[];
+    const configured=brand==="EYAGENCIA"?candidatesFromOfficialSites(process.env.EY_PROSPECT_OFFICIAL_SITES):[];
+    const curated=combineQueue(managed,configured).filter(c=>!sameBusiness(initial.all,c));
+    let all:Candidate[];
     if(recovery){all=curated;if(!all.length)return {brand,discovered,verified,audited,reason:"official_queue_empty",row:null,message:null};}
+    else if(brand==="EYAGENCIA"&&curated.length&&!retry){all=curated;}
     else{
-     try{all=await discover(brand,retry?2:0);}
+     try{all=combineQueue(await discover(brand,retry?2:0),curated);}
      catch(e){if(!(e instanceof Error&&e.message==="discovery_unavailable"&&curated.length))throw e;all=curated;}
-     if(!all.length&&curated.length)all=curated;
     }
     const eligible=all.filter(c=>!sameBusiness(initial.all,c));
     discovered=eligible.length;
-    const day=Math.floor(Date.now()/86400000);
-    const start=eligible.length?(day*4)%eligible.length:0;
-    const batch=[...eligible.slice(start),...eligible.slice(0,start)].slice(0,4);
+    const day=Math.floor(Date.now()/86400000)+(retry?2:0);
+    const batch=brand==="EYAGENCIA"?candidateBatch(eligible,day):candidateBatch(eligible,day*4);
     // At most four official sites checked per brand, one PageSpeed call per brand.
     const contacts=await Promise.all(batch.map(verifyCandidate));
     const valid=contacts.filter(c=>c!==null&&outreachRecipient(c.email,c.site)&&!sameBusiness(initial.all,c,c.email));
