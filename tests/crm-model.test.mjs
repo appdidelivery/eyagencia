@@ -181,3 +181,17 @@ test("SDR fila de sites oficiais valida origem, deduplica e limita escopo",()=>{
  assert.deepEqual(candidatesFromOfficialSites(JSON.stringify([item,item,{...item,discovery:"https://outro.com.br/"},{...item,site:"http://loja.com.br/"}])),[{...item,brand:"EYAGENCIA"}]);
  assert.deepEqual(candidatesFromOfficialSites("not json"),[]);assert.deepEqual(candidatesFromOfficialSites(JSON.stringify(Array(17).fill(item))),[]);
 });
+
+import {nextProspectReturnDate,prospectReturnDue} from "../app/lib/crm-model.ts";
+test("retorno interno usa data local e pula fim de semana",()=>{
+ assert.equal(nextProspectReturnDate(new Date("2026-12-10T13:40:00Z")),"2026-12-14");
+ assert.equal(nextProspectReturnDate(new Date("2026-12-11T13:40:00Z")),"2026-12-14");
+ assert.equal(nextProspectReturnDate(new Date("2026-12-09T23:40:00Z")),"2026-12-14");
+});
+test("retorno vencido só para oportunidades elegíveis, nunca oposição ou resposta",()=>{
+ const row=r("prospect","p",{status:"abordado",date:"2026-12-01",followUpDate:"2026-12-14"});
+ assert.equal(prospectReturnDue(row,"2026-12-13"),false);
+ assert.equal(prospectReturnDue(row,"2026-12-14"),true);
+ for(const status of ["não contatar","descartado","respondeu","convertido","em revisão"])assert.equal(prospectReturnDue({...row,status},"2026-12-15"),false);
+ assert.equal(prospectReturnDue({...row,followUpDate:undefined},"2026-12-15"),false);
+});

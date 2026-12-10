@@ -17,7 +17,7 @@ export const modules={
 } as const;
 export type Kind=keyof typeof modules;
 export type Company="EYAGENCIA"|"VELO"|"";
-export type Item={kind:Kind;title:string;clientId:string;unit:string;status:string;amountCents:number;date:string;notes:string;url:string;company?:Company;period?:string;paidDate?:string;startDate?:string;endDate?:string;recurring?:boolean;referenceId?:string;owner?:string;priority?:string;email?:string;phone?:string;service?:string;source?:string;nextAction?:string;time?:string};
+export type Item={kind:Kind;title:string;clientId:string;unit:string;status:string;amountCents:number;date:string;notes:string;url:string;company?:Company;period?:string;paidDate?:string;startDate?:string;endDate?:string;recurring?:boolean;referenceId?:string;owner?:string;priority?:string;email?:string;phone?:string;service?:string;source?:string;nextAction?:string;followUpDate?:string;time?:string};
 export type Row=Item&{id:string;updatedAt?:string;updatedBy?:string;createdAt?:string;createdBy?:string};
 export const clientOptional=new Set<Kind>(["client","prospect","expense","task","meeting","project","document"]);
 export const moneyKinds=new Set<Kind>(["monthly","payment","expense","contract","proposal"]);
@@ -48,3 +48,11 @@ export function dueItems(rows:Row[],today:string){
 }
 export function canGenerate(rows:Row[],source:Row,period:string){if(!validPeriod(period)||!source.recurring||source.status==="cancelada"||source.status==="encerrado")return false;if(source.kind==="contract"&&(source.status!=="assinado"||!source.startDate||source.startDate.slice(0,7)>period||Boolean(source.endDate&&source.endDate.slice(0,7)<period)))return false;if(source.kind==="expense"&&(!source.period||source.period>=period))return false;const root=source.referenceId||source.id;const rootRecord=rows.find(r=>r.id===root);if(source.kind==="expense"&&(!rootRecord?.recurring||rootRecord.status==="cancelada"))return false;const kind=source.kind==="contract"?"monthly":"expense";return ["contract","expense"].includes(source.kind)&&!rows.some(r=>r.kind===kind&&r.period===period&&(r.referenceId===root||r.id===root))}
 export function csvCell(v:unknown){let s=String(v??"");if(/^[\s]*[=+\-@\t\r]/.test(s))s="'"+s;return '"'+s.replaceAll('"','""')+'"'}
+
+// Internal reminder only, never authorizes another outreach.
+export function nextProspectReturnDate(accepted:Date){
+ const local=todayBR(accepted);const d=new Date(local+"T00:00:00Z");d.setUTCDate(d.getUTCDate()+3);
+ while(d.getUTCDay()===0||d.getUTCDay()===6)d.setUTCDate(d.getUTCDate()+1);
+ return d.toISOString().slice(0,10);
+}
+export function prospectReturnDue(r:Row,today:string){return r.kind==="prospect"&&["abordado","reunião","proposta"].includes(r.status)&&Boolean(r.followUpDate&&validDate(r.followUpDate)&&r.followUpDate<=today);}
