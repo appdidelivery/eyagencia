@@ -17,7 +17,7 @@ export const modules={
 } as const;
 export type Kind=keyof typeof modules;
 export type Company="EYAGENCIA"|"VELO"|"";
-export type Item={kind:Kind;title:string;clientId:string;unit:string;status:string;amountCents:number;date:string;notes:string;url:string;company?:Company;period?:string;paidDate?:string;startDate?:string;endDate?:string;recurring?:boolean;referenceId?:string;owner?:string;priority?:string;email?:string;phone?:string;service?:string;source?:string;nextAction?:string;time?:string};
+export type Item={kind:Kind;title:string;clientId:string;unit:string;status:string;amountCents:number;date:string;notes:string;url:string;company?:Company;period?:string;paidDate?:string;startDate?:string;endDate?:string;recurring?:boolean;referenceId?:string;owner?:string;priority?:string;email?:string;phone?:string;service?:string;source?:string;nextAction?:string;followUpDate?:string;time?:string};
 export type Row=Item&{id:string;updatedAt?:string;updatedBy?:string;createdAt?:string;createdBy?:string};
 export const clientOptional=new Set<Kind>(["client","prospect","expense","task","meeting","project","document"]);
 export const moneyKinds=new Set<Kind>(["monthly","payment","expense","contract","proposal"]);
