@@ -1,7 +1,7 @@
 import {NextResponse} from "next/server";
 import {randomUUID} from "node:crypto";
 import {readSnapshot,writeSnapshot,CrmError} from "@/app/lib/crm-blob";
-import type {Row} from "@/app/lib/crm-model";
+import {nextProspectReturnDate,type Row} from "@/app/lib/crm-model";
 import {buildApproach,type Brand} from "@/app/lib/prospecting";
 import {outreachWindow,outreachRecipient,outreachKey,PILOT_PER_BRAND,canRetryDiscovery} from "@/app/lib/prospect-outreach-policy";
 import {sendFirstContact,type OutreachMessage} from "@/app/lib/prospect-outreach-mail";
@@ -122,7 +122,7 @@ export async function GET(request:Request){
    if(currentRow&&currentRow.status==="em revisão"){
     const note=outcome.state==="accepted"?"SMTP aceitou o envio; Message-ID: "+outcome.messageId+
      (outcome.sentCopy.state==="not_confirmed"?"\nCópia em Enviados não confirmada. Não reenviar.":"\nCópia disponível em Enviados da Umbler."):"Envio não confirmado: "+outcome.reason;
-    const nextRows=after.rows.map(x=>x.id===rowId?{...x,status:outcome.state==="accepted"?"abordado":x.status,date:outcome.state==="accepted"?date:x.date,notes:(x.notes||"").slice(0,4500)+"\n\n"+note,nextAction:outcome.state==="accepted"?"Aguardar resposta; sem follow-up automático.":"Revisar motivo; sem reenvio automático.",updatedAt:new Date().toISOString(),updatedBy:"agent:prospect"}:x);
+    const nextRows=after.rows.map(x=>x.id===rowId?{...x,status:outcome.state==="accepted"?"abordado":x.status,date:outcome.state==="accepted"?date:x.date,notes:(x.notes||"").slice(0,4500)+"\n\n"+note,followUpDate:outcome.state==="accepted"?nextProspectReturnDate(new Date()):x.followUpDate,nextAction:outcome.state==="accepted"?"Aguardar resposta; lembrete interno de retorno, sem reenvio automático.":"Revisar motivo; sem reenvio automático.",updatedAt:new Date().toISOString(),updatedBy:"agent:prospect"}:x);
     try{await writeSnapshot(nextRows,cfg,path,after.version);}catch{console.warn("[prospect-agent] crm_reconciliation_required",{date,brand:r.brand,rowId,state:outcome.state});}
    }
   }
