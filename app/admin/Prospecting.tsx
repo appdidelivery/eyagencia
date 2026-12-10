@@ -1,5 +1,5 @@
 "use client";
-import {useState} from "react";
+import {useEffect,useState} from "react";
 import {blank,modules,todayBR,type Item,type Row} from "../lib/crm-model";
 import {buildApproach,publicSite,prospectBlocked,PROSPECT_SENDER,type Brand,type Audit,type Finding} from "../lib/prospecting";
 export default function Prospecting({rows,company,busy,save,edit}:{rows:Row[];company:string;busy:boolean;save:(item:Item,id:string|null)=>Promise<boolean>;edit:(row:Row)=>void}){
@@ -38,19 +38,12 @@ export default function Prospecting({rows,company,busy,save,edit}:{rows:Row[];co
  <div className="ey-form"><label>Buscar empresa, telefone, e-mail ou serviço<input className="ey-input" value={query} onChange={e=>setQuery(e.target.value)} placeholder="Ex.: e-commerce, indústria"/></label><label>Prioridade<select className="ey-input" value={priority} onChange={e=>setPriority(e.target.value)}><option value="">Todas</option>{["baixa","normal","alta","urgente"].map(p=><option key={p}>{p}</option>)}</select></label><label className="ey-check"><input type="checkbox" checked={dueOnly} onChange={e=>setDueOnly(e.target.checked)}/> Somente registros com data vencida ou de hoje</label></div>
  <div aria-label="Funil de prospecção" style={{display:"grid",gridAutoFlow:"column",gridAutoColumns:"minmax(235px,1fr)",gap:12,overflowX:"auto",paddingBottom:12}}>{modules.prospect.statuses.map(status=>{const cards=visible.filter(r=>r.status===status);return <section key={status} style={{border:"1px solid currentColor",borderRadius:12,padding:10,minHeight:150}}><h3>{status} ({cards.length})</h3>{cards.map(r=><div className="ey-panel" key={r.id} style={{marginBottom:8,padding:12}}><strong>{r.title}</strong><p className="ey-muted">{r.email||"Sem e-mail"}{r.phone?" · "+r.phone:""}</p>{r.service&&<p>{r.service}</p>}{r.nextAction&&<small>{r.nextAction}</small>}{r.date&&<p className="ey-muted">Data: {r.date}</p>}<div className="ey-actions"><button type="button" className="ey-secondary" onClick={()=>edit(r)} disabled={busy}>Abrir / atualizar</button>{r.status!=="não contatar"&&r.url&&<a className="ey-link" href={r.url} target="_blank" rel="noopener noreferrer">Site oficial</a>}</div></div>)}{!cards.length&&<p className="ey-muted">Sem registros</p>}</section>})}</div>
  <p className="ey-muted">A lista de oposição e a prevenção de duplicidades continuam compartilhadas para evitar contatos repetidos. Nenhum dado do Firebase da Velo é importado.</p></section>
- <section className="ey-panel"><h2>Operação de prospecção</h2><p>O agente de produção pesquisa fontes oficiais, audita sites e valida o histórico antes de tentar o SMTP. O piloto regular roda de segunda a quarta; aceitação SMTP não equivale a entrega ou abertura. Respostas, WhatsApp e follow-up exigem validação independente.</p></section></div>
+ <RunStatus key={activeBrand} brand={activeBrand}/><section className="ey-panel"><h2>Operação de prospecção</h2><p>O agente de produção pesquisa fontes oficiais, audita sites e valida o histórico antes de tentar o SMTP. O piloto regular roda de segunda a quarta; aceitação SMTP não equivale a entrega ou abertura. Respostas, WhatsApp e follow-up exigem validação independente.</p></section></div>
 }
 
-function ThursdayPilot(){
- const [pending,setPending]=useState(false),[result,setResult]=useState("");
- async function run(){
-  setPending(true);
-  try{
-   const response=await fetch("/api/admin/prospect-thursday-pilot",{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json"},body:'{"confirm":true}'});
-   const data=await response.json();
-   setResult(data.outcome?.state==="accepted"?"Servidor aceitou: "+data.outcome.messageId+(data.crmUpdated?" · CRM atualizado":" · CRM ainda não confirmado"):data.outcome?.reason||data.error||"Resultado não confirmado. Não repetir.");
-  }catch{setResult("Resultado não confirmado. Não repetir.");}finally{setPending(false);}
- }
- if(Date.now()>=Date.parse("2026-12-04T03:00:00Z"))return null;
- return <section className="ey-panel"><h2>Piloto único de quinta · Lua de Papel</h2><p>Somente contato@luadepapel.com.br. Valida histórico e CRM antes do SMTP. Sem disparos em lote.</p><button type="button" className="ey-primary" onClick={()=>void run()} disabled={pending||Boolean(result)}>{pending?"Validando e enviando…":"Enviar piloto aprovado"}</button>{result&&<p role="status">{result}</p>}</section>;
+type RunSummary={date:string;retry:boolean;state:"completed"|"unconfirmed";discovered:number;verified:number;audited:number;sent:number;reason:string};
+function RunStatus({brand}:{brand:Brand}){
+ const [runs,setRuns]=useState<RunSummary[]>([]),[error,setError]=useState(""),[loading,setLoading]=useState(true),[revision,setRevision]=useState(0);
+ useEffect(()=>{const controller=new AbortController();setLoading(true);setError("");fetch("/api/admin/prospect-status?brand="+encodeURIComponent(brand),{cache:"no-store",credentials:"same-origin",signal:controller.signal}).then(async res=>{const data=await res.json();if(!res.ok||!Array.isArray(data.runs))throw Error(data.error||"Histórico indisponível");if(!controller.signal.aborted)setRuns(data.runs)}).catch(err=>{if(!controller.signal.aborted){setRuns([]);setError(err instanceof Error?err.message:"Histórico indisponível")}}).finally(()=>{if(!controller.signal.aborted)setLoading(false)});return()=>controller.abort()},[brand,revision]);
+ return <section className="ey-panel"><div className="ey-panel-head"><div><h2>Execuções reais do SDR · {brand}</h2><p>Últimos cinco dias. Aceitação SMTP não significa entrega ou abertura.</p></div><button type="button" className="ey-secondary" disabled={loading} onClick={()=>setRevision(v=>v+1)}>Atualizar</button></div>{loading?<p role="status">Consultando histórico…</p>:error?<p className="ey-error" role="alert">{error}</p>:!runs.length?<p>Nenhuma execução registrada neste período.</p>:<div className="ey-table-scroll"><table><thead><tr><th>Data</th><th>Estado</th><th>Captados</th><th>Validados</th><th>Auditados</th><th>SMTP aceitos</th><th>Resultado</th></tr></thead><tbody>{runs.map(r=><tr key={r.date+String(r.retry)}><td>{r.date}{r.retry?" · retry":""}</td><td>{r.state==="completed"?"Concluído":"Não confirmado"}</td>{[r.discovered,r.verified,r.audited,r.sent].map((n,i)=><td key={i}>{r.state==="completed"?n:"—"}</td>)}<td>{r.reason}</td></tr>)}</tbody></table></div>}</section>
 }
