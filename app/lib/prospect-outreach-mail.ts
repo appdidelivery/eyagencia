@@ -1,7 +1,7 @@
 import {ImapFlow} from "imapflow";
 import nodemailer from "nodemailer";
 import {umblerConfig,safeMailFailure} from "./umbler-config";
-import {checkHistory} from "./prospect-imap-history";
+import {checkHistory,checkFreshHistory,type HistoryResult} from "./prospect-imap-history";
 import {archiveAcceptedCopy,deliverWithSentCopy,type SentCopy} from "./prospect-sent-copy";
 import {outreachRecipient} from "./prospect-outreach-policy";
 import {hostOf} from "./prospect-agent-model";
@@ -18,13 +18,24 @@ export async function sendFirstContact(m:OutreachMessage){
  const imap=openImap();
  imap.on("error",()=>{});
  const timer=setTimeout(()=>imap.close(),43000);
+ let history:HistoryResult;
  try{
   await imap.connect();
-  const history=await checkHistory(imap,hostOf(m.site),safeMailFailure,path=>{sentFolder=path});
-  if(history.state==="prior")return {state:"blocked",reason:"prior_correspondence"} as const;
-  if(history.state==="unavailable")return {state:"blocked",reason:"imap "+history.stage+": "+history.reason} as const;
+  history=await checkHistory(imap,hostOf(m.site),safeMailFailure,path=>{sentFolder=path});
  }catch(error){return {state:"blocked",reason:"imap connect: "+safeMailFailure(error)} as const;}
  finally{clearTimeout(timer);imap.close();}
+ if(history.state==="unavailable"&&["inbox_search","sent_search","inbox_open","sent_open"].includes(history.stage)){
+  const started=Date.now();const initialStage=history.stage;
+  history=await checkFreshHistory(async fn=>{
+   const remaining=55000-(Date.now()-started);if(remaining<=0)throw Error("fallback_timeout");
+   const fresh=openImap();fresh.on("error",()=>{});
+   const timeout=setTimeout(()=>fresh.close(),Math.min(remaining,18000));
+   try{await fresh.connect();return await fn(fresh);}finally{clearTimeout(timeout);fresh.close();}
+  },hostOf(m.site),safeMailFailure,path=>{sentFolder=path});
+  console.info("[prospect-imap]",{initialStage,fallbackState:history.state,stage:history.state==="clear"?"complete":history.stage});
+ }
+ if(history.state==="prior")return {state:"blocked",reason:"prior_correspondence"} as const;
+ if(history.state==="unavailable")return {state:"blocked",reason:"imap "+history.stage+": "+history.reason} as const;
  const date=new Date();
  const messageId="<prospect-"+m.id+"@eyagencia.com.br>";
  let raw:Buffer;
