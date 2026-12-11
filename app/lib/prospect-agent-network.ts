@@ -81,19 +81,21 @@ function contactLinks(html:string,site:string){
  return [...links].slice(0,1);
 }
 export async function verifyCandidate(c:Candidate):Promise<VerifiedCandidate|null>{
+ const reject=(reason:string)=>{if(c.brand==="EYAGENCIA")console.info("[prospect-validation]",{brand:c.brand,host:hostOf(c.site),reason});return null;};
  try{
   const u=new URL(c.site);
   const robots=await fetchPage(u.origin+"/robots.txt");
-  if(robots.status!==200&&robots.status!==404&&robots.status!==410)return null;
-  if(!robotsAllows(robots.body,u.pathname))return null;
+  if(robots.status!==200&&robots.status!==404&&robots.status!==410)return reject("robots_http_"+robots.status);
+  if(!robotsAllows(robots.body,u.pathname))return reject("robots_disallow");
   const page=await fetchPage(c.site);
-  if(page.status!==200||!businessMentioned(page.body,c.name))return null;
+  if(page.status!==200)return reject("site_http_"+page.status);
+  if(!businessMentioned(page.body,c.name))return reject("business_identity_not_verified");
   const first=officialEmails(page.body,c.site).find(e=>outreachRecipient(e,c.site));
   if(first)return {...c,email:first,source:c.site};
   // The operator-curated source must still be on the same origin, HTTPS,
   // subject to the same DNS/TLS, robots and explicit mailto checks.
   const direct=c.discovery!==c.site&&new URL(c.discovery).origin===u.origin?c.discovery:null;
-  const sources=direct?[direct]:contactLinks(page.body,c.site);
+  const sources=[...new Set([...(direct?[direct]:[]),...contactLinks(page.body,c.site)])];
   for(const source of sources){
    if(!robotsAllows(robots.body,new URL(source).pathname)||hostOf(source)!==hostOf(c.site))continue;
    const contact=await fetchPage(source);
@@ -101,8 +103,8 @@ export async function verifyCandidate(c:Candidate):Promise<VerifiedCandidate|nul
    const email=officialEmails(contact.body,c.site).find(e=>outreachRecipient(e,c.site));
    if(email)return {...c,email,source};
   }
- }catch{}
- return null;
+ }catch(e){return reject(e instanceof Error?(("code" in e&&typeof e.code==="string")?e.code:e.message.match(/^[a-z_]+$/)?e.message:e.name):"unknown");}
+ return reject("no_eligible_official_email");
 }
 export async function auditCandidate(c:VerifiedCandidate,key:string){
  const params=new URLSearchParams({url:publicSite(c.site),strategy:"mobile",key});

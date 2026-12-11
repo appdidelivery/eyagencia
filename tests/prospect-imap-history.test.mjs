@@ -91,3 +91,25 @@ test("failed or incomplete reselect must block sending",async()=>{
   assert.equal((await checkHistory(client,"example.invalid",classify)).state,"unavailable");
  }
 });
+
+import {checkFreshHistory} from "../app/lib/prospect-imap-history.ts";
+function freshFixture({prior=false,partial=false,changed=false,missingSent=false}={}){
+ let sessions=0;const calls=[];
+ const withClient=async fn=>{sessions++;let selected="";
+ return fn({
+  async mailboxOpen(path,opts){assert.equal(opts.readOnly,true);selected=path;calls.push(path);return {exists:1,uidNext:changed&&sessions===2?3:2,uidValidity:42n}},
+  async list(){return missingSent?[]:[{path:"Enviados",specialUse:"\\Sent"}]},
+  async *fetch(range,fields,opts){assert.equal(range,"1:1");assert.deepEqual(fields,{uid:true,envelope:true});assert.deepEqual(opts,{uid:false});if(!partial)yield {seq:1,uid:1,envelope:{from:[{address:prior&&selected==="INBOX"?"v@sub.example.invalid":"v@other.invalid"}],to:[{address:"v@other.invalid"}]}}}
+ });
+ };return {withClient,calls};
+}
+test("fresh fallback scans both complete folders and verifies each by independent session",async()=>{
+ const {withClient,calls}=freshFixture();let sent;
+ assert.deepEqual(await checkFreshHistory(withClient,"example.invalid",classify,p=>{sent=p}),{state:"clear"});
+ assert.deepEqual(calls,["INBOX","INBOX","Enviados","Enviados"]);assert.equal(sent,"Enviados");
+});
+test("fresh fallback never clears prior correspondence, partial, changed or missing folders",async()=>{
+ for(const [input,expected] of [[{prior:true},"prior"],[{partial:true},"unavailable"],[{changed:true},"unavailable"],[{missingSent:true},"unavailable"]]){
+  const {withClient}=freshFixture(input);assert.equal((await checkFreshHistory(withClient,"example.invalid",classify)).state,expected);
+ }
+});
