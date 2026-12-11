@@ -72,7 +72,17 @@ export async function GET(request:Request){
     const day=Math.floor(Date.now()/86400000)+(retry?2:0);
     const batch=brand==="EYAGENCIA"?candidateBatch(eligible,day):candidateBatch(eligible,day*4);
     // At most four official sites checked per brand, one PageSpeed call per brand.
-    const contacts=await Promise.all(batch.map(verifyCandidate));
+    let contacts=await Promise.all(batch.map(verifyCandidate));
+    if(brand==="EYAGENCIA"&&!contacts.some(c=>c!==null&&outreachRecipient(c.email,c.site)&&!sameBusiness(initial.all,c,c.email))){
+     const remaining=eligible.filter(c=>!batch.includes(c));
+     const extra=candidateBatch(remaining,day,4);
+     if(extra.length)contacts=contacts.concat(await Promise.all(extra.map(verifyCandidate)));
+    }
+    if(brand==="EYAGENCIA"&&!contacts.some(c=>c!==null&&outreachRecipient(c.email,c.site)&&!sameBusiness(initial.all,c,c.email))){
+     const fallback=combineQueue(await discover(brand,3)).filter(c=>!sameBusiness(initial.all,c)&&!eligible.some(x=>new URL(x.site).hostname===new URL(c.site).hostname));
+     discovered+=fallback.length;
+     contacts=contacts.concat(await Promise.all(candidateBatch(fallback,day,4).map(verifyCandidate)));
+    }
     const valid=contacts.filter(c=>c!==null&&outreachRecipient(c.email,c.site)&&!sameBusiness(initial.all,c,c.email));
     verified=valid.length;
     const c=valid[0];if(!c)return {brand,discovered,verified,audited,reason:"no_verified_contact",row:null,message:null};
