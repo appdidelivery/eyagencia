@@ -209,5 +209,18 @@ test("fila aprovada exige aprovação explícita, fonte oficial e texto revisado
  const notes="Diagnóstico\n\nASSUNTO: Empresa — sugestão\n\nOlá, equipe!\n\nSe preferirem não receber novos contatos comerciais, basta responder.\n\nFOLLOW-UP (rascunho; não programado): Não enviar automaticamente.";
  const row={...blank("prospect"),id:"test",company:"EYAGENCIA",status:"aprovado",createdBy:"agent:prospect",email:"contato@empresa.com.br",url:"https://empresa.com.br/",source:"https://empresa.com.br/contato",notes};
  const message=approvedMessage(row);assert.equal(message?.subject,"Empresa — sugestão");assert.match(message.body,/não receber novos contatos/);
- for(const bad of [{status:"em revisão"},{status:"não contatar"},{company:"VELO"},{createdBy:"manual"},{source:"https://outro.com.br"},{email:"nome@empresa.com.br"},{notes:"incompleto"}])assert.equal(approvedMessage({...row,...bad}),null);
+ for(const bad of [{status:"em revisão"},{status:"não contatar"},{company:""},{createdBy:"manual"},{source:"https://outro.com.br"},{email:"nome@empresa.com.br"},{notes:"incompleto"}])assert.equal(approvedMessage({...row,...bad}),null);
+});
+
+import {canRecoverPreSmtp} from "../app/lib/prospect-approved-message.ts";
+import {publicSeed} from "../app/lib/prospect-public-seed.ts";
+test("explicit visible role mailbox on the official domain is accepted; hidden, personal and third-party mail is not",()=>{
+ const html='<script>vendas@loja.com.br</script><p>contato@loja.com.br</p><p>maria@loja.com.br</p><p>comercial@outra.com.br</p><div data-mail="marketing@loja.com.br"></div>';
+ assert.deepEqual(officialEmails(html,"https://loja.com.br/"),["contato@loja.com.br"]);
+ assert.ok(publicSeed.length>=10);assert.equal(new Set(publicSeed.map(x=>new URL(x.site).hostname)).size,publicSeed.length);
+});
+test("only durable pre-SMTP IMAP blocks qualify for one later-day recovery",()=>{
+ const rec={state:"blocked",rowId:"p1",brand:"EYAGENCIA",date:"2026-12-10",reason:"imap inbox_search: Servidor não confirmou a operação"};
+ assert.equal(canRecoverPreSmtp(rec,"p1","EYAGENCIA","2026-12-14"),true);
+ for(const bad of [{state:"uncertain"},{state:"claimed"},{state:"accepted"},{reason:"prior_correspondence"},{reason:"smtp: erro"},{recoveryAttempts:1},{date:"2026-12-14"},{rowId:"p2"},{brand:"VELO"}])assert.equal(canRecoverPreSmtp({...rec,...bad},"p1","EYAGENCIA","2026-12-14"),false);
 });

@@ -8,7 +8,8 @@ import {sendFirstContact,type OutreachMessage} from "@/app/lib/prospect-outreach
 import {sameBusiness,prospectDraft,candidatesFromOfficialSites,type Candidate} from "@/app/lib/prospect-agent-model";
 import {QUEUE_PATH,normalizeQueue,combineQueue,candidateBatch} from "@/app/lib/prospect-queue";
 import {discover,verifyCandidate,auditCandidate} from "@/app/lib/prospect-agent-network";
-import {approvedMessage} from "@/app/lib/prospect-approved-message";
+import {approvedMessage,canRecoverPreSmtp} from "@/app/lib/prospect-approved-message";
+import {publicSeed} from "@/app/lib/prospect-public-seed";
 export const runtime="nodejs";
 export const dynamic="force-dynamic";
 export const maxDuration=300;
@@ -29,6 +30,10 @@ async function snapshot(cfg:Config){
  return {...main,all:[...main.rows,...(archive?.rows||legacy)]};
 }
 export async function GET(request:Request){
+ if(process.env.VERCEL_ENV==="preview"&&new URL(request.url).searchParams.get("check")==="public-seed"){
+  const results=await Promise.all(publicSeed.map(async c=>({host:new URL(c.site).hostname,verified:Boolean(await verifyCandidate(c))})));
+  return json({mode:"read_only_public_sites",checked:results.length,verified:results.filter(r=>r.verified).length,results,sent:0});
+ }
  if(!process.env.CRON_SECRET||request.headers.get("authorization")!=="Bearer "+process.env.CRON_SECRET)return json({error:"Unauthorized"},401);
  if(process.env.VERCEL_ENV!=="production")return json({skipped:"not_production"});
  if(process.env.EY_PROSPECT_AGENT_DISABLED==="1")return json({skipped:"disabled"});
@@ -56,18 +61,20 @@ export async function GET(request:Request){
   const brands:Brand[]=retry||recovery?["EYAGENCIA"]:["EYAGENCIA","VELO"];
   const sentByBrand:Record<Brand,number>={EYAGENCIA:0,VELO:0};
   const sentCopies={saved:0,already_present:0,not_confirmed:0};
-  async function dispatch(r:RunResult,expectedStatus:"aprovado"|"em revisão"){
+  async function dispatch(r:RunResult,expectedStatus:"aprovado"|"em revisão",recoverPreSmtp=false){
    if(!r.row||!r.message)return;
    if(process.env.EY_PROSPECT_SEND_DISABLED==="1"){r.reason="send_disabled";return;}
    if(!outreachWindow(new Date(),recovery)||sentByBrand[r.brand]>=PILOT_PER_BRAND){r.reason="outside_window_or_cap";return;}
    const rowId=r.row.id,m=r.message;
    const fresh=await snapshot(cfg),stored=fresh.rows.find(x=>x.id===rowId);
-   if(!stored||stored.status!==expectedStatus||expectedStatus==="aprovado"&&(!approvedMessage(stored)||stored.notes!==r.row.notes||stored.source!==r.row.source)||stored.email!==m.email||stored.url!==m.site||sameBusiness(fresh.all.filter(x=>x.id!==rowId),{name:stored.title,site:m.site,brand:r.brand,discovery:""},m.email)){r.reason="duplicate_or_blocked";return;}
+   if(!stored||stored.status!==expectedStatus||(expectedStatus==="aprovado"||recoverPreSmtp)&&(!approvedMessage(stored,recoverPreSmtp)||stored.notes!==r.row.notes||stored.source!==r.row.source)||stored.email!==m.email||stored.url!==m.site||sameBusiness(fresh.all.filter(x=>x.id!==rowId),{name:stored.title,site:m.site,brand:r.brand,discovery:""},m.email)){r.reason="duplicate_or_blocked";return;}
    // Reserve the company across both brands BEFORE SMTP. A failed or
    // indeterminate send must never be retried automatically.
    const sendPath="ey-crm/prospect-agent/outreach/"+m.id+".json";
-   if(await readSnapshot(sendPath,cfg)){r.reason="prior_attempt";return;}
-   try{await writeSnapshot([{date,state:"claimed",brand:r.brand,rowId}],cfg,sendPath);}
+   const prior=await readSnapshot(sendPath,cfg);
+   if(recoverPreSmtp?(!prior||prior.rows.length!==1||!canRecoverPreSmtp(prior.rows[0],rowId,r.brand,date)):Boolean(prior)){r.reason="prior_attempt";return;}
+   const recoveryAttempts=recoverPreSmtp?1:0;
+   try{await writeSnapshot([{date,state:"claimed",brand:r.brand,rowId,recoveryAttempts}],cfg,sendPath,prior?.version);}
    catch(e){if(e instanceof CrmError&&e.status===409){r.reason="prior_attempt";return;}throw e;}
    const outcome=await sendFirstContact(m);
    r.reason=outcome.state==="accepted"?"smtp_accepted":outcome.reason;
@@ -76,7 +83,7 @@ export async function GET(request:Request){
     console.info("[prospect-agent] smtp_accepted",{date,brand:r.brand,rowId,sentCopy:outcome.sentCopy.state});
    }
    const record=await readSnapshot(sendPath,cfg);
-   if(record)await writeSnapshot([{date,brand:r.brand,rowId,...outcome}],cfg,sendPath,record.version);
+   if(record)await writeSnapshot([{date,brand:r.brand,rowId,recoveryAttempts,...outcome}],cfg,sendPath,record.version);
    // Record acceptance only, not inbox delivery. If the CRM changed, keep the
    // durable reservation and never resend; reconciliation can be manual.
    const after=await snapshot(cfg),currentRow=after.rows.find(x=>x.id===rowId);
@@ -87,22 +94,26 @@ export async function GET(request:Request){
     try{await writeSnapshot(nextRows,cfg,path,after.version);}catch{console.warn("[prospect-agent] crm_reconciliation_required",{date,brand:r.brand,rowId,state:outcome.state});}
    }
   }
-  // Prioritize an explicitly approved EYAGENCIA lead BEFORE any network
-  // discovery or PageSpeed request. An attempted slot is never used twice.
-  let approvedResult:RunResult|undefined;
-  if(brands.includes("EYAGENCIA")){
-   const approved=initial.rows.filter(r=>r.kind==="prospect"&&r.company==="EYAGENCIA"&&r.status==="aprovado"&&r.createdBy==="agent:prospect").slice(0,8);
-   for(const row of approved){
-    const message=approvedMessage(row);
-    if(!message||sameBusiness(initial.all.filter(x=>x.id!==row.id),{name:row.title,site:row.url,brand:"EYAGENCIA",discovery:""},row.email))continue;
-    if(await readSnapshot("ey-crm/prospect-agent/outreach/"+message.id+".json",cfg))continue;
-    approvedResult={brand:"EYAGENCIA",discovered:0,verified:1,audited:0,reason:"approved_queue",row,message};
-    await dispatch(approvedResult,"aprovado");
+  // Recover only explicitly logged pre-SMTP failures. Unknown/accepted SMTP
+  // outcomes and prior correspondence are never automatically retried.
+  // One slot per brand; no increase in outreach rate.
+  const queued=new Map<Brand,RunResult>();
+  for(const brand of brands){
+   const candidates=initial.rows.filter(r=>r.kind==="prospect"&&r.company===brand&&["aprovado","em revisão"].includes(r.status)&&r.createdBy==="agent:prospect").slice(0,20);
+   for(const row of candidates){
+    const message=approvedMessage(row,true);
+    if(!message||sameBusiness(initial.all.filter(x=>x.id!==row.id),{name:row.title,site:row.url,brand,discovery:""},row.email))continue;
+    const record=await readSnapshot("ey-crm/prospect-agent/outreach/"+message.id+".json",cfg);
+    const recover=Boolean(record&&record.rows.length===1&&canRecoverPreSmtp(record.rows[0],row.id,brand,date));
+    if(record&&!recover||!record&&row.status!=="aprovado")continue;
+    const result:RunResult={brand,discovered:0,verified:1,audited:0,reason:"approved_queue",row,message};
+    await dispatch(result,row.status==="aprovado"?"aprovado":"em revisão",recover);
+    queued.set(brand,result);
     break;
    }
   }
   const results:RunResult[]=await Promise.all(brands.map(async (brand):Promise<RunResult>=>{
-   if(brand==="EYAGENCIA"&&approvedResult)return approvedResult;
+   const queuedResult=queued.get(brand);if(queuedResult)return queuedResult;
    if(!key)return {brand,discovered:0,verified:0,audited:0,reason:"pagespeed_key_missing",row:null,message:null};
    let discovered=0,verified=0,audited=0;
    try{
@@ -110,7 +121,7 @@ export async function GET(request:Request){
     // Never import restricted maps data or retry a rate-limited provider.
     const managed=brand==="EYAGENCIA"?normalizeQueue((await readSnapshot<Candidate>(QUEUE_PATH,cfg))?.rows||[]):[];
     const configured=brand==="EYAGENCIA"?candidatesFromOfficialSites(process.env.EY_PROSPECT_OFFICIAL_SITES):[];
-    const curated=combineQueue(managed,configured).filter(c=>!sameBusiness(initial.all,c));
+    const curated=combineQueue(managed,configured,brand==="EYAGENCIA"?publicSeed:[]).filter(c=>!sameBusiness(initial.all,c));
     let all:Candidate[];
     if(recovery){all=curated;if(!all.length)return {brand,discovered,verified,audited,reason:"official_queue_empty",row:null,message:null};}
     else if(brand==="EYAGENCIA"&&curated.length&&!retry){all=curated;}
@@ -148,7 +159,7 @@ export async function GET(request:Request){
   }));
   let added=0;const current=await snapshot(cfg),next=[...current.rows],dedup=[...current.all];const savedIds:string[]=[];
   for(const r of results){
-   const row=r.row;if(!row||row.status==="aprovado")continue;
+   const row=r.row;if(!row||queued.get(r.brand)===r)continue;
    if(sameBusiness(dedup,{name:row.title,site:row.url,brand:r.brand,discovery:""},row.email)){r.reason="duplicate_or_blocked";continue;}
    next.push(row);dedup.push(row);savedIds.push(row.id);
   }
