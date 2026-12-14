@@ -61,3 +61,11 @@ test('blog cover prioritizes the actual task over generic metaphors',()=>{
  assert.match(prompt,/restoring a previous ecommerce catalog version/)
  assert.match(prompt,/topic first, aesthetic second/)
 })
+
+import {assessPremiumVisual,hasClippedText} from '../scripts/premium-visual-policy.mjs'
+test('texto cortado reprova mesmo com nota alta e critical falso',()=>{
+ assert.equal(hasClippedText(['O texto de referência está cortado no rodapé']),true)
+ assert.equal(assessPremiumVisual({score:95,critical:false,issues:['O título foi truncado']}).usable,false)
+ assert.equal(assessPremiumVisual({score:90,critical:false,issues:['Excelente legibilidade']}).preferred,true)
+ assert.equal(hasClippedText(['Sem texto cortado']),false)
+})

@@ -5,7 +5,7 @@ import {nextProspectReturnDate,type Row} from "@/app/lib/crm-model";
 import {buildApproach,type Brand} from "@/app/lib/prospecting";
 import {outreachWindow,outreachRecipient,outreachKey,PILOT_PER_BRAND,canRetryDiscovery} from "@/app/lib/prospect-outreach-policy";
 import {sendFirstContact,type OutreachMessage} from "@/app/lib/prospect-outreach-mail";
-import {sameBusiness,prospectDraft,candidatesFromOfficialSites,type Candidate} from "@/app/lib/prospect-agent-model";
+import {sameBusiness,prospectDraft,candidatesFromOfficialSites,hostOf,type Candidate} from "@/app/lib/prospect-agent-model";
 import {QUEUE_PATH,normalizeQueue,combineQueue,candidateBatch} from "@/app/lib/prospect-queue";
 import {discover,verifyCandidate,auditCandidate} from "@/app/lib/prospect-agent-network";
 export const runtime="nodejs";
@@ -19,6 +19,20 @@ function config(){
  return {token,storeId};
 }
 type Config=ReturnType<typeof config>;
+type RunResult={brand:Brand;discovered:number;verified:number;audited:number;reason:string;row:Row|null;message:OutreachMessage|null};
+// Only explicit CRM approvals of previously audited agent drafts, never manual
+// imports or rows marked "em revisão". Preserve the reviewed body verbatim.
+function approvedMessage(row:Row):OutreachMessage|null{
+ if(row.kind!=="prospect"||row.company!=="EYAGENCIA"||row.status!=="aprovado"||row.createdBy!=="agent:prospect"||!row.email||!row.url||!row.source||!outreachRecipient(row.email,row.url)||hostOf(row.source)!==hostOf(row.url))return null;
+ const marker="\n\nASSUNTO: ", end="\n\nFOLLOW-UP (rascunho; não programado): ";
+ const start=(row.notes||"").indexOf(marker), stop=(row.notes||"").indexOf(end,start+marker.length);
+ if(start<0||stop<0)return null;
+ const draft=row.notes.slice(start+marker.length,stop),split=draft.indexOf("\n\n");
+ if(split<1)return null;
+ const subject=draft.slice(0,split),body=draft.slice(split+2);
+ if(/[\r\n]/.test(subject)||subject.length>250||body.length>3500||!body.includes("Se preferirem não receber novos contatos comerciais"))return null;
+ return {id:outreachKey(row.url),email:row.email,site:row.url,brand:"EYAGENCIA",subject,body};
+}
 async function snapshot(cfg:Config){
  const main=await readSnapshot<Row>(path,cfg);if(!main)throw Error("crm_not_initialized");
  const archive=await readSnapshot<Row>("ey-crm/contract-import-v1.json",cfg);
@@ -34,7 +48,7 @@ export async function GET(request:Request){
  const recovery=params.get("recovery")==="1";
  if(recovery&&params.get("retry")==="1")return json({error:"invalid_mode"},400);
  if(!outreachWindow(new Date(),recovery))return json({skipped:"outside_commercial_window",sent:0});
- const key=process.env.EY_PAGESPEED_API_KEY;if(!key)return json({error:"pagespeed_key_missing"},503);
+ const key=process.env.EY_PAGESPEED_API_KEY;
  const date=new Date().toISOString().slice(0,10);
  const primaryPath="ey-crm/prospect-agent/runs/"+date+".json";
  const retry=params.get("retry")==="1";
@@ -52,7 +66,56 @@ export async function GET(request:Request){
   if(await readSnapshot(lockPath,cfg))return json({skipped:"already_claimed",date});
   try{await writeSnapshot([{date,state:"claimed"}],cfg,lockPath);}catch(e){if(e instanceof CrmError&&e.status===409)return json({skipped:"already_claimed",date});throw e;}
   const brands:Brand[]=retry||recovery?["EYAGENCIA"]:["EYAGENCIA","VELO"];
-  const results=await Promise.all(brands.map(async brand=>{
+  const sentByBrand:Record<Brand,number>={EYAGENCIA:0,VELO:0};
+  const sentCopies={saved:0,already_present:0,not_confirmed:0};
+  async function dispatch(r:RunResult,expectedStatus:"aprovado"|"em revisão"){
+   if(!r.row||!r.message)return;
+   if(process.env.EY_PROSPECT_SEND_DISABLED==="1"){r.reason="send_disabled";return;}
+   if(!outreachWindow(new Date(),recovery)||sentByBrand[r.brand]>=PILOT_PER_BRAND){r.reason="outside_window_or_cap";return;}
+   const rowId=r.row.id,m=r.message;
+   const fresh=await snapshot(cfg),stored=fresh.rows.find(x=>x.id===rowId);
+   if(!stored||stored.status!==expectedStatus||expectedStatus==="aprovado"&&stored.notes!==r.row.notes||stored.email!==m.email||stored.url!==m.site||sameBusiness(fresh.all.filter(x=>x.id!==rowId),{name:stored.title,site:m.site,brand:r.brand,discovery:""},m.email)){r.reason="duplicate_or_blocked";return;}
+   // Reserve the company across both brands BEFORE SMTP. A failed or
+   // indeterminate send must never be retried automatically.
+   const sendPath="ey-crm/prospect-agent/outreach/"+m.id+".json";
+   if(await readSnapshot(sendPath,cfg)){r.reason="prior_attempt";return;}
+   try{await writeSnapshot([{date,state:"claimed",brand:r.brand,rowId}],cfg,sendPath);}
+   catch(e){if(e instanceof CrmError&&e.status===409){r.reason="prior_attempt";return;}throw e;}
+   const outcome=await sendFirstContact(m);
+   r.reason=outcome.state==="accepted"?"smtp_accepted":outcome.reason;
+   if(outcome.state==="accepted"){
+    sent++;sentByBrand[r.brand]++;sentCopies[outcome.sentCopy.state]++;
+    console.info("[prospect-agent] smtp_accepted",{date,brand:r.brand,rowId,sentCopy:outcome.sentCopy.state});
+   }
+   const record=await readSnapshot(sendPath,cfg);
+   if(record)await writeSnapshot([{date,brand:r.brand,rowId,...outcome}],cfg,sendPath,record.version);
+   // Record acceptance only, not inbox delivery. If the CRM changed, keep the
+   // durable reservation and never resend; reconciliation can be manual.
+   const after=await snapshot(cfg),currentRow=after.rows.find(x=>x.id===rowId);
+   if(currentRow&&currentRow.status===expectedStatus){
+    const note=outcome.state==="accepted"?"SMTP aceitou o envio; Message-ID: "+outcome.messageId+
+     (outcome.sentCopy.state==="not_confirmed"?"\nCópia em Enviados não confirmada. Não reenviar.":"\nCópia disponível em Enviados da Umbler."):"Envio não confirmado: "+outcome.reason;
+    const nextRows=after.rows.map(x=>x.id===rowId?{...x,status:outcome.state==="accepted"?"abordado":x.status,date:outcome.state==="accepted"?date:x.date,notes:(x.notes||"").slice(0,4500)+"\n\n"+note,followUpDate:outcome.state==="accepted"?nextProspectReturnDate(new Date()):x.followUpDate,nextAction:outcome.state==="accepted"?"Aguardar resposta; lembrete interno de retorno, sem reenvio automático.":"Revisar motivo; sem reenvio automático.",updatedAt:new Date().toISOString(),updatedBy:"agent:prospect"}:x);
+    try{await writeSnapshot(nextRows,cfg,path,after.version);}catch{console.warn("[prospect-agent] crm_reconciliation_required",{date,brand:r.brand,rowId,state:outcome.state});}
+   }
+  }
+  // Prioritize an explicitly approved EYAGENCIA lead BEFORE any network
+  // discovery or PageSpeed request. An attempted slot is never used twice.
+  let approvedResult:RunResult|undefined;
+  if(brands.includes("EYAGENCIA")){
+   const approved=initial.rows.filter(r=>r.kind==="prospect"&&r.company==="EYAGENCIA"&&r.status==="aprovado"&&r.createdBy==="agent:prospect").slice(0,8);
+   for(const row of approved){
+    const message=approvedMessage(row);
+    if(!message||sameBusiness(initial.all.filter(x=>x.id!==row.id),{name:row.title,site:row.url,brand:"EYAGENCIA",discovery:""},row.email))continue;
+    if(await readSnapshot("ey-crm/prospect-agent/outreach/"+message.id+".json",cfg))continue;
+    approvedResult={brand:"EYAGENCIA",discovered:0,verified:1,audited:0,reason:"approved_queue",row,message};
+    await dispatch(approvedResult,"aprovado");
+    break;
+   }
+  }
+  const results:RunResult[]=await Promise.all(brands.map(async (brand):Promise<RunResult>=>{
+   if(brand==="EYAGENCIA"&&approvedResult)return approvedResult;
+   if(!key)return {brand,discovered:0,verified:0,audited:0,reason:"pagespeed_key_missing",row:null,message:null};
    let discovered=0,verified=0,audited=0;
    try{
     // Preserve the existing configured queue; allow private CRM additions.
@@ -79,9 +142,11 @@ export async function GET(request:Request){
      if(extra.length)contacts=contacts.concat(await Promise.all(extra.map(verifyCandidate)));
     }
     if(brand==="EYAGENCIA"&&!contacts.some(c=>c!==null&&outreachRecipient(c.email,c.site)&&!sameBusiness(initial.all,c,c.email))){
-     const fallback=combineQueue(await discover(brand,3)).filter(c=>!sameBusiness(initial.all,c)&&!eligible.some(x=>new URL(x.site).hostname===new URL(c.site).hostname));
-     discovered+=fallback.length;
-     contacts=contacts.concat(await Promise.all(candidateBatch(fallback,day,4).map(verifyCandidate)));
+     try{
+      const fallback=combineQueue(await discover(brand,3)).filter(c=>!sameBusiness(initial.all,c)&&!eligible.some(x=>new URL(x.site).hostname===new URL(c.site).hostname));
+      discovered+=fallback.length;
+      contacts=contacts.concat(await Promise.all(candidateBatch(fallback,day,4).map(verifyCandidate)));
+     }catch(e){if(!(e instanceof Error&&e.message==="discovery_unavailable"))throw e;}
     }
     const valid=contacts.filter(c=>c!==null&&outreachRecipient(c.email,c.site)&&!sameBusiness(initial.all,c,c.email));
     verified=valid.length;
@@ -95,7 +160,7 @@ export async function GET(request:Request){
   }));
   let added=0;const current=await snapshot(cfg),next=[...current.rows],dedup=[...current.all];const savedIds:string[]=[];
   for(const r of results){
-   const row=r.row;if(!row)continue;
+   const row=r.row;if(!row||row.status==="aprovado")continue;
    if(sameBusiness(dedup,{name:row.title,site:row.url,brand:r.brand,discovery:""},row.email)){r.reason="duplicate_or_blocked";continue;}
    next.push(row);dedup.push(row);savedIds.push(row.id);
   }
@@ -105,39 +170,7 @@ export async function GET(request:Request){
    if(!stored||!savedIds.every(id=>stored.rows.some(r=>r.id===id&&r.status==="em revisão"&&r.createdBy==="agent:prospect")))throw Error("write_not_verified");
    added=savedIds.length;
   }
-  const sentByBrand:Record<Brand,number>={EYAGENCIA:0,VELO:0};
-  const sentCopies={saved:0,already_present:0,not_confirmed:0};
-  for(const r of results){
-   if(!r.row||!r.message||!savedIds.includes(r.row.id))continue;
-   if(process.env.EY_PROSPECT_SEND_DISABLED==="1"){r.reason="send_disabled";continue;}
-   if(!outreachWindow(new Date(),recovery)||sentByBrand[r.brand]>=PILOT_PER_BRAND){r.reason="outside_window_or_cap";continue;}
-   const rowId=r.row.id,m=r.message;
-   const fresh=await snapshot(cfg),stored=fresh.rows.find(x=>x.id===rowId);
-   if(!stored||stored.status!=="em revisão"||stored.email!==m.email||stored.url!==m.site||sameBusiness(fresh.all.filter(x=>x.id!==rowId),{name:stored.title,site:m.site,brand:r.brand,discovery:""},m.email)){r.reason="duplicate_or_blocked";continue;}
-   // Reserve the company across both brands BEFORE SMTP. A failed or
-   // indeterminate send must never be retried automatically.
-   const sendPath="ey-crm/prospect-agent/outreach/"+m.id+".json";
-   if(await readSnapshot(sendPath,cfg)){r.reason="prior_attempt";continue;}
-   try{await writeSnapshot([{date,state:"claimed",brand:r.brand,rowId}],cfg,sendPath);}
-   catch(e){if(e instanceof CrmError&&e.status===409){r.reason="prior_attempt";continue;}throw e;}
-   const outcome=await sendFirstContact(m);
-   r.reason=outcome.state==="accepted"?"smtp_accepted":outcome.reason;
-   if(outcome.state==="accepted"){
-    sent++;sentByBrand[r.brand]++;sentCopies[outcome.sentCopy.state]++;
-    console.info("[prospect-agent] smtp_accepted",{date,brand:r.brand,rowId,sentCopy:outcome.sentCopy.state});
-   }
-   const record=await readSnapshot(sendPath,cfg);
-   if(record)await writeSnapshot([{date,brand:r.brand,rowId,...outcome}],cfg,sendPath,record.version);
-   // Record acceptance only, not inbox delivery. If the CRM changed, keep the
-   // durable reservation and never resend; reconciliation can be manual.
-   const after=await snapshot(cfg),currentRow=after.rows.find(x=>x.id===rowId);
-   if(currentRow&&currentRow.status==="em revisão"){
-    const note=outcome.state==="accepted"?"SMTP aceitou o envio; Message-ID: "+outcome.messageId+
-     (outcome.sentCopy.state==="not_confirmed"?"\nCópia em Enviados não confirmada. Não reenviar.":"\nCópia disponível em Enviados da Umbler."):"Envio não confirmado: "+outcome.reason;
-    const nextRows=after.rows.map(x=>x.id===rowId?{...x,status:outcome.state==="accepted"?"abordado":x.status,date:outcome.state==="accepted"?date:x.date,notes:(x.notes||"").slice(0,4500)+"\n\n"+note,followUpDate:outcome.state==="accepted"?nextProspectReturnDate(new Date()):x.followUpDate,nextAction:outcome.state==="accepted"?"Aguardar resposta; lembrete interno de retorno, sem reenvio automático.":"Revisar motivo; sem reenvio automático.",updatedAt:new Date().toISOString(),updatedBy:"agent:prospect"}:x);
-    try{await writeSnapshot(nextRows,cfg,path,after.version);}catch{console.warn("[prospect-agent] crm_reconciliation_required",{date,brand:r.brand,rowId,state:outcome.state});}
-   }
-  }
+  for(const r of results){if(r.row&&savedIds.includes(r.row.id))await dispatch(r,"em revisão");}
   const summary={date,retry,recovery,added,results:results.map(({row,message,...rest})=>rest),sent,sentByBrand,sentCopies};
   const ledger=await readSnapshot(lockPath,cfg);if(ledger)await writeSnapshot([{...summary,state:"completed"}],cfg,lockPath,ledger.version);
   console.info("[prospect-agent]",summary);return json(summary);

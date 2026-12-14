@@ -1,3 +1,4 @@
+import {readSnapshot,writeSnapshot} from '../../lib/crm-blob.ts'
 // Independent, source-bounded research used by the preview content agent.
 // Only these reviewed, first-party URLs are fetched; request input never
 // determines a URL (prevents SSRF). A reachable page is not proof a claim is true.
@@ -102,6 +103,23 @@ function readableText(html: string): string {
     .slice(0, 14000)
 }
 
+const CACHE_PATH='ey-crm/content-agent/official-evidence-v1.json'
+const MAX_AGE_MS=24*60*60*1000
+function evidenceConfig(){
+ const token=process.env.BLOB_READ_WRITE_TOKEN,storeId=token?.split('_')[3]
+ return process.env.VERCEL_ENV==='production'&&token&&storeId&&/^[A-Za-z0-9]+$/.test(storeId)?{token,storeId}:null
+}
+export function freshOfficialEvidence(items:unknown[],now=Date.now()):EvidenceSource[]{
+ const result:EvidenceSource[]=[]
+ for(const value of items){
+  if(!value||typeof value!=='object')continue
+  const item=value as Partial<EvidenceSource>,entry=CATALOG.find(x=>x.id===item.id&&x.url===item.url)
+  const timestamp=Date.parse(item.retrievedAt||'')
+  if(!entry||!Number.isFinite(timestamp)||timestamp>now||now-timestamp>MAX_AGE_MS||typeof item.excerpt!=='string'||item.excerpt.length<250||item.excerpt.length>14000)continue
+  if(!result.some(x=>x.id===entry.id))result.push({...entry,excerpt:item.excerpt,retrievedAt:item.retrievedAt!})
+ }
+ return result
+}
 async function retrieveSource(entry: CatalogEntry): Promise<EvidenceSource | null> {
   try {
     const response = await fetch(entry.url, {
@@ -135,6 +153,10 @@ export async function fetchEditorialEvidence(topic: string): Promise<EvidenceBun
   if (!inScope) return {topic, retrievedAt: now, sources: [], missing: [], mode: 'out-of-scope'}
   const sources: EvidenceSource[] = []
   const missing: string[] = []
+  const cfg=evidenceConfig()
+  const snapshot=cfg?await readSnapshot<EvidenceSource>(CACHE_PATH,cfg).catch(()=>null):null
+  const cached=freshOfficialEvidence(snapshot?.rows||[],Date.parse(now))
+  const live:EvidenceSource[]=[]
   // Avoid concurrent bursts to gov.br, which intermittently rate-limits requests.
   // In each wave read one AI/governance source and one commerce source. Stop
   // early when both areas have verified pages, but retry with alternatives
@@ -148,20 +170,22 @@ export async function fetchEditorialEvidence(topic: string): Promise<EvidenceBun
     const entries = ids.map((id) => CATALOG.find((entry) => entry.id === id)!)
     const fetched = await Promise.all(entries.map(retrieveSource))
     fetched.forEach((source, index) => {
-      if (source) sources.push(source)
-      else missing.push(entries[index].id)
+      if(source){sources.push(source);live.push(source)}
+      else {
+        const prior=cached.find(x=>x.id===entries[index].id)
+        if(prior){sources.push(prior);console.info('[content-agent] official_evidence_cache_hit',{id:prior.id,retrievedAt:prior.retrievedAt})}
+        else missing.push(entries[index].id)
+      }
     })
     if (sources.some((source) => source.area === 'comercio') &&
         sources.some((source) => source.area !== 'comercio') &&
         sources.length >= 2) break
   }
-  return {
-    topic,
-    retrievedAt: now,
-    sources,
-    missing,
-    mode: 'official-sources',
+  if(cfg&&live.length){
+    const merged=[...live,...cached.filter(x=>!live.some(y=>y.id===x.id))]
+    await writeSnapshot(merged,cfg,CACHE_PATH,snapshot?.version).catch(()=>console.warn('[content-agent] official_evidence_cache_write_failed'))
   }
+  return {topic,retrievedAt:now,sources,missing,mode:'official-sources'}
 }
 
 export function evidenceCoverage(bundle: EvidenceBundle) {

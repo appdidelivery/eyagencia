@@ -92,13 +92,17 @@ function parseJson(text: string, stage: string): JsonObject {
     .trim()
 
   try {
-    return JSON.parse(cleaned)
+    const parsed=JSON.parse(cleaned)
+    if(!parsed||typeof parsed!=='object'||Array.isArray(parsed))throw Error('JSON deve ser um objeto')
+    return parsed
   } catch {
     const start = cleaned.indexOf('{')
     const end = cleaned.lastIndexOf('}')
     if (start >= 0 && end > start) {
       try {
-        return JSON.parse(cleaned.slice(start, end + 1))
+        const parsed=JSON.parse(cleaned.slice(start, end + 1))
+        if(!parsed||typeof parsed!=='object'||Array.isArray(parsed))throw Error('JSON deve ser um objeto')
+        return parsed
       } catch (error) {
         throw new Error('JSON inválido na etapa ' + stage + ': ' + (error instanceof Error ? error.message : 'erro desconhecido'))
       }
@@ -123,7 +127,8 @@ async function callAgent(args: {
   input: string
   webSearch?: boolean
   maxOutputTokens?: number
-}) {
+  retryMalformedJson?: boolean
+}): Promise<{text:string;model:string;responseId:string|undefined;webSearchActive:boolean}> {
   const gatewayToken = process.env.AI_GATEWAY_API_KEY || process.env.VERCEL_OIDC_TOKEN
   const directOpenAiKey = process.env.OPENAI_API_KEY
   const apiKey = gatewayToken || directOpenAiKey
@@ -221,6 +226,12 @@ async function callAgent(args: {
     throw new Error('Resposta vazia do agente (metadados): ' + JSON.stringify(metadata))
   }
 
+  if(args.retryMalformedJson&&freePilotMode){
+    try {parseJson(text,'qa')} catch {
+      console.warn('[content-agent] malformed_qa_json_retry',{model})
+      return callAgent({...args,retryMalformedJson:false,instructions:args.instructions+'\nRetorne UM objeto JSON completo e válido, aspas duplas, sem markdown, sem vírgula final. Resuma issues e fixes sem cortar o objeto.'})
+    }
+  }
   return {text, model, responseId: data.id as string | undefined, webSearchActive: Boolean(args.webSearch && !freePilotMode)}
 }
 
@@ -967,6 +978,7 @@ export async function POST(request: NextRequest) {
 
     const qa = await callAgent({
       maxOutputTokens: 3500,
+      retryMalformedJson: true,
       instructions:
         'Você é o QA Editorial da eYagencia. Audite fatos contra fontes primárias e fact-check. REFERÊNCIAS INCORRETAS: Lei 15.070/2024 é sobre bioinsumos, Lei 14.811/2024 não regulamenta mercados digitais em geral e Decreto 11.157 é de 2022 e foi revogado. Qualquer menção com enquadramento falso reprova o artigo, independentemente da nota. Se houver fato normativo não verificado, marque passed=false e publicationRisk=high. Reprove extrapolação de dados nominais de 2022/2024 para 2026, confusão entre IA no setor público e e-commerce privado, omissão de limitações B2B/serviços/importações e relações causais entre IA e faturamento sem teste. Avalie SEO, GEO, E-E-A-T, clareza, repetição entre FAQ e corpo, links existentes, dados de ROI e promessas. O título editorial (title) não tem o limite do título SEO (seoTitle 40–70); seoDescription válida tem 110–165 caracteres. Não reprove um guia por omitir estatística, instituição ou sigla que ele não utiliza nem por ausência de resultados que explicitamente não alega. Se não houver problemas bloqueantes, retorne passed=true, risco low e inventário sem bloqueios. Não invente revisão humana. Retorne SOMENTE JSON válido, sem markdown.',
       input:
