@@ -54,13 +54,18 @@ export function candidatesFromOsm(data:unknown,brand:Brand):Candidate[]{
 const role=/^(contato|comercial|vendas|atendimento|reservas|pedidos|loja|marketing|info|contact|sales|hello|suporte)$/i;
 export function officialEmails(html:string,site:string){
  const host=hostOf(site);if(!host)return [];
- // Only explicit mailto links on official HTML; do not infer an address.
+ // Explicit public role mailboxes on official HTML, via mailto or visible text. Never infer an address.
  const clean=html.replace(/<!--[\s\S]*?-->/g,"").replace(/<(script|style|template|noscript)\b[^>]*>[\s\S]*?<\/\1\s*>/gi,"");
  const out=new Set<string>();
  for(const m of clean.matchAll(/href\s*=\s*(["'])mailto:([^"'?\s<>]+)(?:\?[^"']*)?\1/gi)){
   let e:string;try{e=decodeURIComponent(m[2]).toLowerCase();}catch{continue;}
   const parts=e.split("@");if(parts.length!==2||e.length>180||!role.test(parts[0])||parts[1]!==host)continue;
   out.add(e);
+ }
+ const visible=clean.replace(/<(?:style|script|template|noscript|head)\b[^>]*>[\s\S]*?<\/(?:style|script|template|noscript|head)\s*>/gi," ").replace(/<[^>]*>/g," ").replace(/&#(?:64|x40);/gi,"@").replace(/&commat;/gi,"@");
+ for(const m of visible.matchAll(/(?<![a-z0-9._%+-])([a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,63})(?![a-z0-9._%+-])/gi)){
+  const email=m[1].toLowerCase(),parts=email.split("@");
+  if(email.length<=180&&parts.length===2&&role.test(parts[0])&&parts[1]===host)out.add(email);
  }
  return [...out];
 }

@@ -109,11 +109,11 @@ function robotsAllows(robots:string,path:string){
 function contactLinks(html:string,site:string){
  const origin=new URL(site).origin;const links=new Set<string>();
  for(const m of html.matchAll(/href\s*=\s*(["'])([^"'<>]+)\1/gi)){
-  try{const url=new URL(m[2],site);if(url.origin!==origin||!/(?:^|\/)(?:contato|contact|fale-conosco|atendimento|sobre|quem-somos)(?:\/|\.html?$|$)/i.test(url.pathname))continue;
+  try{const url=new URL(m[2],site);if(url.origin!==origin||!/(?:^|\/)(?:contato|contact|fale-conosco|atendimento|sobre|quem-somos|sobre-nos)(?:\/|\.html?$|$)/i.test(url.pathname))continue;
    url.hash="";url.search="";const value=publicSite(url.href);if(value.length<=150&&value!==site)links.add(value);
   }catch{}
  }
- return [...links].slice(0,1);
+ return [...links].slice(0,2);
 }
 export async function verifyCandidate(c:Candidate):Promise<VerifiedCandidate|null>{
  const reject=(reason:string)=>{if(c.brand==="EYAGENCIA")console.info("[prospect-validation]",{brand:c.brand,host:hostOf(c.site),reason});return null;};
