@@ -91,6 +91,7 @@ function parseJson(text: string, stage: string): JsonObject {
     .replace(/\s*```\s*$/, '')
     .trim()
 
+  if(cleaned.startsWith('['))throw Error('JSON inválido na etapa '+stage+': esperado objeto, não lista')
   try {
     const parsed=JSON.parse(cleaned)
     if(!parsed||typeof parsed!=='object'||Array.isArray(parsed))throw Error('JSON deve ser um objeto')

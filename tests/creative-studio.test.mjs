@@ -69,3 +69,8 @@ test('texto cortado reprova mesmo com nota alta e critical falso',()=>{
  assert.equal(assessPremiumVisual({score:90,critical:false,issues:['Excelente legibilidade']}).preferred,true)
  assert.equal(hasClippedText(['Sem texto cortado']),false)
 })
+
+test('review explicitly reporting incomplete text cannot publish',()=>{
+ assert.equal(assessPremiumVisual({score:99,critical:false,textComplete:false,issues:[]}).usable,false)
+ assert.equal(assessPremiumVisual({score:90,critical:false,textComplete:true,issues:[]}).preferred,true)
+})

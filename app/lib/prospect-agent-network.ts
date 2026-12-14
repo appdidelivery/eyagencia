@@ -10,6 +10,7 @@ const MAX_HTML=512*1024;
 const endpoints=["https://overpass.private.coffee/api/interpreter","https://overpass-api.de/api/interpreter","https://maps.mail.ru/osm/tools/overpass/api/interpreter"];
 export async function discover(brand:Brand,offset=0){
  const day=Math.floor(Date.now()/86400000)+offset;
+ if(brand==="EYAGENCIA"&&offset===3)return discoverWikidata(day);
  try{
   const first=await discoverTile(brand,day,endpoints);
   if(first.candidates.length||brand!=="EYAGENCIA")return first.candidates;
@@ -18,17 +19,18 @@ export async function discover(brand:Brand,offset=0){
  }catch(error){
   if(brand!=="EYAGENCIA"||!(error instanceof Error)||error.message!=="discovery_unavailable")throw error;
  }
- if(brand!=="EYAGENCIA"||offset===3)return [];
+ if(brand!=="EYAGENCIA")return [];
  return discoverWikidata(day);
 }
 // Wikidata supplies candidate names and official-site links only; all contacts
 // still require independent identity, robots, DNS/TLS and official mailto checks.
 async function discoverWikidata(day:number):Promise<Candidate[]>{
  const provider="query.wikidata.org";
- const offset=((day%20)+20)%20*12;
+ const offset=((day%2)+2)%2*12;
  const query=`SELECT DISTINCT ?item ?name ?site WHERE {
-  VALUES ?type { wd:Q4830453 wd:Q688151 }
-  ?item wdt:P31 ?type; wdt:P17 wd:Q155; wdt:P856 ?site; rdfs:label ?name .
+  VALUES ?type { wd:Q4830453 wd:Q783794 wd:Q6881511 }
+  VALUES ?city { wd:Q132997 wd:Q173849 }
+  ?item wdt:P159 ?city; wdt:P31 ?type; wdt:P856 ?site; rdfs:label ?name .
   FILTER(LANG(?name)="pt") FILTER(STRSTARTS(STR(?site),"https://"))
  } ORDER BY ?item LIMIT 12 OFFSET ${offset}`;
  try{
@@ -40,6 +42,7 @@ async function discoverWikidata(day:number):Promise<Candidate[]>{
   const raw=await response.text();if(raw.length>250000)throw Error("discovery_size");
   const data=JSON.parse(raw);
   if(!Array.isArray(data?.results?.bindings))throw Error("discovery_unavailable");
+  if(data.results.bindings.length===0&&offset>0)return [];
   const candidates=candidatesFromOfficialSites(JSON.stringify(data.results.bindings.slice(0,12).map((b:{name?:{value?:string};site?:{value?:string}})=>({name:b.name?.value,site:b.site?.value,discovery:b.site?.value}))));
   console.info("[prospect-discovery]",{brand:"EYAGENCIA",provider,count:candidates.length});
   return candidates;

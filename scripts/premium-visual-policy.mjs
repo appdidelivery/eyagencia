@@ -15,6 +15,6 @@ export function assessPremiumVisual(verdict) {
   const score = verdict?.score
   const valid = typeof score === 'number' && Number.isFinite(score) &&
     score >= 0 && score <= 100 && typeof verdict?.critical === 'boolean'
-  const usable = valid && verdict.critical === false && !hasClippedText(verdict?.issues)
+  const usable = valid && verdict.critical === false && verdict?.textComplete !== false && !hasClippedText(verdict?.issues)
   return { usable, preferred: usable && score >= PREMIUM_VISUAL_TARGET }
 }

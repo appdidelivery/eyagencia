@@ -5,9 +5,10 @@ import {nextProspectReturnDate,type Row} from "@/app/lib/crm-model";
 import {buildApproach,type Brand} from "@/app/lib/prospecting";
 import {outreachWindow,outreachRecipient,outreachKey,PILOT_PER_BRAND,canRetryDiscovery} from "@/app/lib/prospect-outreach-policy";
 import {sendFirstContact,type OutreachMessage} from "@/app/lib/prospect-outreach-mail";
-import {sameBusiness,prospectDraft,candidatesFromOfficialSites,hostOf,type Candidate} from "@/app/lib/prospect-agent-model";
+import {sameBusiness,prospectDraft,candidatesFromOfficialSites,type Candidate} from "@/app/lib/prospect-agent-model";
 import {QUEUE_PATH,normalizeQueue,combineQueue,candidateBatch} from "@/app/lib/prospect-queue";
 import {discover,verifyCandidate,auditCandidate} from "@/app/lib/prospect-agent-network";
+import {approvedMessage} from "@/app/lib/prospect-approved-message";
 export const runtime="nodejs";
 export const dynamic="force-dynamic";
 export const maxDuration=300;
@@ -20,19 +21,6 @@ function config(){
 }
 type Config=ReturnType<typeof config>;
 type RunResult={brand:Brand;discovered:number;verified:number;audited:number;reason:string;row:Row|null;message:OutreachMessage|null};
-// Only explicit CRM approvals of previously audited agent drafts, never manual
-// imports or rows marked "em revisão". Preserve the reviewed body verbatim.
-function approvedMessage(row:Row):OutreachMessage|null{
- if(row.kind!=="prospect"||row.company!=="EYAGENCIA"||row.status!=="aprovado"||row.createdBy!=="agent:prospect"||!row.email||!row.url||!row.source||!outreachRecipient(row.email,row.url)||hostOf(row.source)!==hostOf(row.url))return null;
- const marker="\n\nASSUNTO: ", end="\n\nFOLLOW-UP (rascunho; não programado): ";
- const start=(row.notes||"").indexOf(marker), stop=(row.notes||"").indexOf(end,start+marker.length);
- if(start<0||stop<0)return null;
- const draft=row.notes.slice(start+marker.length,stop),split=draft.indexOf("\n\n");
- if(split<1)return null;
- const subject=draft.slice(0,split),body=draft.slice(split+2);
- if(/[\r\n]/.test(subject)||subject.length>250||body.length>3500||!body.includes("Se preferirem não receber novos contatos comerciais"))return null;
- return {id:outreachKey(row.url),email:row.email,site:row.url,brand:"EYAGENCIA",subject,body};
-}
 async function snapshot(cfg:Config){
  const main=await readSnapshot<Row>(path,cfg);if(!main)throw Error("crm_not_initialized");
  const archive=await readSnapshot<Row>("ey-crm/contract-import-v1.json",cfg);
@@ -74,7 +62,7 @@ export async function GET(request:Request){
    if(!outreachWindow(new Date(),recovery)||sentByBrand[r.brand]>=PILOT_PER_BRAND){r.reason="outside_window_or_cap";return;}
    const rowId=r.row.id,m=r.message;
    const fresh=await snapshot(cfg),stored=fresh.rows.find(x=>x.id===rowId);
-   if(!stored||stored.status!==expectedStatus||expectedStatus==="aprovado"&&stored.notes!==r.row.notes||stored.email!==m.email||stored.url!==m.site||sameBusiness(fresh.all.filter(x=>x.id!==rowId),{name:stored.title,site:m.site,brand:r.brand,discovery:""},m.email)){r.reason="duplicate_or_blocked";return;}
+   if(!stored||stored.status!==expectedStatus||expectedStatus==="aprovado"&&(!approvedMessage(stored)||stored.notes!==r.row.notes||stored.source!==r.row.source)||stored.email!==m.email||stored.url!==m.site||sameBusiness(fresh.all.filter(x=>x.id!==rowId),{name:stored.title,site:m.site,brand:r.brand,discovery:""},m.email)){r.reason="duplicate_or_blocked";return;}
    // Reserve the company across both brands BEFORE SMTP. A failed or
    // indeterminate send must never be retried automatically.
    const sendPath="ey-crm/prospect-agent/outreach/"+m.id+".json";
