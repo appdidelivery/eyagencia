@@ -73,8 +73,9 @@ test("Nodemailer composes a raw MIME message locally with a stable Message-ID",a
 });
 test("production flow keeps deduplication before send and archive failure separate from acceptance",async()=>{
  const src=await fs.readFile(new URL("../app/api/cron/prospect-agent/route.ts",import.meta.url),"utf8");
- assert.ok(src.indexOf('if(process.env.EY_PROSPECT_SEND_DISABLED==="1")')<src.indexOf("const outcome=await sendFirstContact(m)"));
- assert.ok(src.indexOf('writeSnapshot([{date,state:"claimed",brand:r.brand,rowId}]')<src.indexOf("const outcome=await sendFirstContact(m)"));
+ assert.ok(src.includes('if(process.env.EY_PROSPECT_SEND_DISABLED==="1")')&&src.indexOf('if(process.env.EY_PROSPECT_SEND_DISABLED==="1")')<src.indexOf("const outcome=await sendFirstContact(m,stored)"));
+ assert.ok(src.includes('writeSnapshot([{date,state:"claimed",brand:r.brand,rowId,recoveryAttempts}]')&&src.indexOf('writeSnapshot([{date,state:"claimed",brand:r.brand,rowId,recoveryAttempts}]')<src.indexOf("const outcome=await sendFirstContact(m,stored)"));
+ assert.ok(src.includes("if(qualify||!r.row||!r.message)return;")&&src.includes("!hasEmailConsent(stored)")&&!src.includes('dispatch(r,"em revisão")'));
  assert.match(src,/sentCopies\[outcome\.sentCopy\.state\]\+\+/);
  assert.match(src,/Cópia em Enviados não confirmada\. Não reenviar\./);
 });

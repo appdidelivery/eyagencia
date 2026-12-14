@@ -17,11 +17,11 @@ export const modules={
 } as const;
 export type Kind=keyof typeof modules;
 export type Company="EYAGENCIA"|"VELO"|"";
-export type Item={kind:Kind;title:string;clientId:string;unit:string;status:string;amountCents:number;date:string;notes:string;url:string;company?:Company;period?:string;paidDate?:string;startDate?:string;endDate?:string;recurring?:boolean;referenceId?:string;owner?:string;priority?:string;email?:string;phone?:string;service?:string;source?:string;nextAction?:string;followUpDate?:string;time?:string};
-export type Row=Item&{id:string;updatedAt?:string;updatedBy?:string;createdAt?:string;createdBy?:string};
+export type Item={kind:Kind;title:string;clientId:string;unit:string;status:string;amountCents:number;date:string;notes:string;url:string;company?:Company;period?:string;paidDate?:string;startDate?:string;endDate?:string;recurring?:boolean;referenceId?:string;owner?:string;priority?:string;email?:string;phone?:string;service?:string;source?:string;nextAction?:string;followUpDate?:string;time?:string;consentDate?:string;consentEvidence?:string;consentAddress?:string};
+export type Row=Item&{id:string;updatedAt?:string;updatedBy?:string;createdAt?:string;createdBy?:string;consentRecordedBy?:string};
 export const clientOptional=new Set<Kind>(["client","prospect","expense","task","meeting","project","document"]);
 export const moneyKinds=new Set<Kind>(["monthly","payment","expense","contract","proposal"]);
-export const blank=(kind:Kind):Item=>({kind,title:"",clientId:"",unit:"",status:modules[kind].statuses[0],amountCents:0,date:"",notes:"",url:"",company:"",period:"",paidDate:"",startDate:"",endDate:"",recurring:false,referenceId:"",owner:"",priority:"normal",email:"",phone:"",service:"",source:"",nextAction:"",time:""});
+export const blank=(kind:Kind):Item=>({kind,title:"",clientId:"",unit:"",status:modules[kind].statuses[0],amountCents:0,date:"",notes:"",url:"",company:"",period:"",paidDate:"",startDate:"",endDate:"",recurring:false,referenceId:"",owner:"",priority:"normal",email:"",phone:"",service:"",source:"",nextAction:"",time:"",consentDate:"",consentEvidence:"",consentAddress:""});
 export function validDate(s:string){return /^\d{4}-\d{2}-\d{2}$/.test(s)&&!Number.isNaN(Date.parse(s+"T00:00:00Z"))&&new Date(s+"T00:00:00Z").toISOString().slice(0,10)===s}
 export function validPeriod(s:string){return /^\d{4}-(0[1-9]|1[0-2])$/.test(s)}
 export function todayBR(now=new Date()){return new Intl.DateTimeFormat("sv-SE",{timeZone:"America/Sao_Paulo",year:"numeric",month:"2-digit",day:"2-digit"}).format(now)}
