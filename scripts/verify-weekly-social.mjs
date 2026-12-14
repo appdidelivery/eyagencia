@@ -5,20 +5,28 @@ import {makeBrandMotivationSvg,makeBrandMotivationStorySvg} from './brand-social
 const cron=JSON.parse(readFileSync(new URL('../vercel.json',import.meta.url),'utf8')).crons
 const schedule=Object.fromEntries(cron.map(item=>[item.path,item.schedule]))
 assert.equal(schedule['/api/cron/content-agent'],'30 12,22 * * *')
-assert.equal(schedule['/api/cron/social-agent'],'0 13,21 * * 1,4,5')
-assert.equal(schedule['/api/cron/velo-blog-social'],'0 16,23 * * 0,2')
-assert.equal(schedule['/api/cron/native-reposts'],'20 14,16 * * 3,6')
-assert.equal(schedule['/api/cron/social-assets'],'15 14,23 * * 0,2')
-assert.equal(schedule['/api/cron/eyagencia-carousel'],'45 14,23 * * 0,2')
-assert.equal(schedule['/api/cron/eyagencia-crosspost'],'15 0,16 * * *')
-assert.equal(schedule['/api/cron/social-news'],'20 21,23 * * 6')
-assert.equal(schedule['/api/cron/weekly-stories'],'0 16,23 * * 1,5')
+assert.equal(schedule['/api/cron/social-agent'],'0 13 * * 1')
+assert.equal(schedule['/api/cron/velo-blog-social'],'0 16 * * 0,2')
+assert.equal(schedule['/api/cron/native-reposts'],'20 14 * * 3')
+assert.equal(schedule['/api/cron/social-assets'],'15 13 * * 0')
+assert.equal(schedule['/api/cron/eyagencia-carousel'],'45 14 * * 0')
+assert.equal(schedule['/api/cron/eyagencia-crosspost'],'15 16,23 * * 0')
+assert.equal(schedule['/api/cron/social-news'],undefined)
+assert.equal(schedule['/api/cron/weekly-stories'],undefined)
 assert.equal(cron.length,Object.keys(schedule).length,'All scheduled paths must be unique')
-// Only the Velo blog agent owns the two original feed days; Wednesday/Saturday
-// remain the existing, unchanged original-source editorial reposts.
+// Only three EYAGENCIA and two Velo primary feed slots remain.
+// Crossposts distribute an existing package, and blog/CRM crons are separate.
 const engine=readFileSync(new URL('../app/api/social-agent/engine.ts',import.meta.url),'utf8')
 assert.match(engine,/brand\.slug==='velo-delivery'/)
 assert.match(engine,/!\[0,2\]\.includes\(weekday\)/)
+assert.equal((engine.match(/!\[1\]\.includes\(weekday\)/g)||[]).length,2)
+const carousel=readFileSync(new URL('../app/api/social-agent/eyagenciaCarousel.ts',import.meta.url),'utf8')
+const crosspost=readFileSync(new URL('../app/api/cron/eyagencia-crosspost/route.ts',import.meta.url),'utf8')
+assert.ok(carousel.includes("localWeekday!=='Sun'"))
+assert.ok(crosspost.includes("dayName!=='Sun'"))
+const slots=(path)=>{const [,hours,,,days]=schedule[path].split(' ');return hours.split(',').length*days.split(',').length}
+assert.equal(slots('/api/cron/social-agent')+slots('/api/cron/native-reposts')+slots('/api/cron/eyagencia-carousel'),3)
+assert.equal(slots('/api/cron/velo-blog-social'),2)
 for(const slug of ['eyagencia','velo-delivery']){
   const monday=makeBrandMotivationSvg({
     slug,topic:'Bom dia. Uma nova semana começa com escolhas conscientes.',date:'2026-11-09',
@@ -40,11 +48,11 @@ for(const slug of ['eyagencia','velo-delivery']){
     assert.ok(art.includes('Veja o post completo no perfil.'))
   }
 }
-console.info('[weekly-social-selftest] EYAGENCIA authorial Mon/Thu/Fri; Velo original blog Tue/Sun; existing source-editorial Wed/Sat kept unchanged')
+console.info('[weekly-social-selftest] EYAGENCIA Mon/Wed/Sun (3 feed slots); Velo Tue/Sun (2 feed slots); extra standalone jobs paused')
 
-// Each brand owns a separate scheduled execution, with the same editorial slots.
-assert.equal(schedule['/api/cron/velo-native-reposts'],'26 14,16 * * 3,6')
-assert.equal(schedule['/api/cron/velo-social-news'],'26 21,23 * * 6')
+// Extra radar routes remain available for maintenance but are not scheduled.
+assert.equal(schedule['/api/cron/velo-native-reposts'],undefined)
+assert.equal(schedule['/api/cron/velo-social-news'],undefined)
 for(const route of ['native-reposts','social-news','velo-native-reposts','velo-social-news']){
  const body=readFileSync(new URL('../app/api/cron/'+route+'/route.ts',import.meta.url),'utf8')
  assert.ok(body.includes("runIndustryNewsRadar('"+(route.startsWith('velo-')?'velo-delivery':'eyagencia')+"')"))

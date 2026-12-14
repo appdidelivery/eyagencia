@@ -129,13 +129,13 @@ export async function publishNextEyagenciaCarousel(): Promise<Outcome> {
   const keys = credentials()
   if (!keys) return {status: 'eyagencia_meta_credentials_missing'}
 
-  // The brand has one Instagram feed slot per Brazil-local day. The evening
-  // cron remains a recovery slot, not a second daily carousel.
+  // One weekly blog carousel on Sunday. The crosspost only distributes
+  // the same package to missing channels; it is not a new editorial slot.
   const now = new Date()
   const localWeekday = new Intl.DateTimeFormat('en-US', {
     timeZone:'America/Sao_Paulo',weekday:'short',
   }).format(now)
-  if(!['Tue','Sun'].includes(localWeekday))return {status:'not-scheduled'}
+  if(localWeekday!=='Sun')return {status:'not-scheduled'}
   const day = new Intl.DateTimeFormat('en-CA', {
     timeZone: 'America/Sao_Paulo', year: 'numeric', month: '2-digit', day: '2-digit',
   }).format(now)

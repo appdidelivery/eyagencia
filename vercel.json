@@ -7,35 +7,27 @@
     },
     {
       "path": "/api/cron/social-agent",
-      "schedule": "0 13,21 * * 1,4,5"
+      "schedule": "0 13 * * 1"
     },
     {
       "path": "/api/cron/native-reposts",
-      "schedule": "20 14,16 * * 3,6"
+      "schedule": "20 14 * * 3"
     },
     {
       "path": "/api/cron/social-assets",
-      "schedule": "15 14,23 * * 0,2"
+      "schedule": "15 13 * * 0"
     },
     {
       "path": "/api/cron/eyagencia-carousel",
-      "schedule": "45 14,23 * * 0,2"
+      "schedule": "45 14 * * 0"
     },
     {
       "path": "/api/cron/eyagencia-crosspost",
-      "schedule": "15 0,16 * * *"
+      "schedule": "15 16,23 * * 0"
     },
     {
       "path": "/api/cron/velo-blog-social",
-      "schedule": "0 16,23 * * 0,2"
-    },
-    {
-      "path": "/api/cron/social-news",
-      "schedule": "20 21,23 * * 6"
-    },
-    {
-      "path": "/api/cron/weekly-stories",
-      "schedule": "0 16,23 * * 1,5"
+      "schedule": "0 16 * * 0,2"
     },
     {
       "path": "/api/cron/blog-cover-repair",
@@ -56,14 +48,6 @@
     {
       "path": "/api/cron/consumer-social",
       "schedule": "0 10,11,22 * * *"
-    },
-    {
-      "path": "/api/cron/velo-native-reposts",
-      "schedule": "26 14,16 * * 3,6"
-    },
-    {
-      "path": "/api/cron/velo-social-news",
-      "schedule": "26 21,23 * * 6"
     }
   ]
 }

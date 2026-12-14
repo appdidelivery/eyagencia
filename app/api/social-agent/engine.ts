@@ -499,7 +499,7 @@ async function buildPracticalCarousel(brand:Brand,day:string,coverUrl:string,mes
 
 async function processBrand(brand: Brand, day: string, weekday: number): Promise<Result> {
   const slug = brand.slug
-  if (![1,4,5].includes(weekday) || brand.slug==='velo-delivery')
+  if (![1].includes(weekday) || brand.slug==='velo-delivery')
     return {brand:brand.name,status:'not-scheduled'}
   const keys = credentials(brand)
   if (!keys) return {brand: brand.name, status: 'credentials-missing'}
@@ -658,7 +658,7 @@ export async function runSocialPublishing() {
   // Start next Monday: do not create a Friday post on a transition day
   // that may already contain a published legacy EyAgencia carousel.
   if (day < '2026-11-09') return {enabled:true,day,results:[] as Result[]}
-  if (![1,4,5].includes(weekday)) return {enabled:true, day, results:[] as Result[]}
+  if (![1].includes(weekday)) return {enabled:true, day, results:[] as Result[]}
   await ensureInitialBrand()
   await ensureEyagenciaBrand()
   const brands = await writeClient.fetch<Brand[]>(

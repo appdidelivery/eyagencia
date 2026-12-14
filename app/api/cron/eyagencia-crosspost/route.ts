@@ -12,7 +12,7 @@ export async function GET(request:NextRequest){
   const dayName=new Intl.DateTimeFormat('en-US',{
     timeZone:'America/Sao_Paulo',weekday:'short',
   }).format(new Date())
-  if(!['Tue','Sun'].includes(dayName))
+  if(dayName!=='Sun')
     return NextResponse.json({ok:true,status:'not-scheduled'},{
       headers:{'Cache-Control':'no-store'},
     })
