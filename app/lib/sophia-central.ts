@@ -1,8 +1,8 @@
 import 'server-only'
 import {writeClient} from '@/sanity/lib/writeClient'
 export const brands=[
- {slug:'eyagencia',name:'EYAGENCIA',audience:'Gestores de e-commerce',pillars:'IA, SEO/GEO, marketing, conversão, cases verificados',social:'Blog diário: execução 09h30 e recuperação 19h30; demais crons existentes',shorts:2,episodes:1,commercial:'Aquisição comercial e consultoria',suffix:'EYAGENCIA'},
- {slug:'velo-delivery',name:'Velo Delivery',audience:'Gestores de restaurantes e delivery',pillars:'Gestão, vendas, fidelização, tecnologia, cases verificados',social:'Terça e domingo: blog/carrossel; Reel aprovado no domingo, se habilitado',shorts:2,episodes:1,commercial:'Conversão de lojistas e parceiros',suffix:'VELO_DELIVERY'},
+ {slug:'eyagencia',name:'EYAGENCIA',audience:'Gestores de e-commerce',pillars:'IA, SEO/GEO, marketing, conversão, cases verificados',social:'3 posts de feed/semana: seg. 10h (autoral), qua. 11h20 (curadoria), dom. 11h45 (carrossel do blog). Blog diário 09h30/19h30. Stories independentes pausados.',shorts:2,episodes:1,commercial:'Aquisição comercial e consultoria',suffix:'EYAGENCIA'},
+ {slug:'velo-delivery',name:'Velo Delivery',audience:'Gestores de restaurantes e delivery',pillars:'Gestão, vendas, fidelização, tecnologia, cases verificados',social:'2 posts de feed/semana: ter. e dom. 13h (blog/carrossel ou Reel aprovado no domingo). Curadoria extra e Stories independentes pausados.',shorts:2,episodes:1,commercial:'Conversão de lojistas e parceiros',suffix:'VELO_DELIVERY'},
  {slug:'porcao-de-fe',name:'Porção de Fé',audience:'Adultos 45+',pillars:'Oração, devocional, família, história bíblica, quiz e humor respeitoso',social:'07h diariamente: fila de imagem aprovada',shorts:7,episodes:2,commercial:'Devocional gratuito, VIP e afiliados',suffix:'PORCAO_DE_FE'},
  {slug:'curtindo-brasil',name:'CurtindoBrasil',audience:'Viajantes econômicos e famílias',pillars:'Destinos, economia, roteiros, curiosidades, humor e ofertas verificadas',social:'08h e 19h diariamente: fila de imagem aprovada',shorts:3,episodes:1,commercial:'FREE, VIP, ofertas e futuros guias',suffix:'CURTINDO_BRASIL'},
 ] as const
