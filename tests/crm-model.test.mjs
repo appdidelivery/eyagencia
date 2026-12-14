@@ -236,3 +236,20 @@ test("one-off owner authorized proof window is date bounded and both previous sl
  assert.equal(proofPriorRunsSafe(r,{...r,state:"claimed"},r.date),false);
  assert.equal(proofPriorRunsSafe(r,{...r,results:[{verified:1,audited:0,reason:"smtp_uncertain"}]},r.date),false);
 });
+
+import {hasEmailConsent} from "../app/lib/prospect-consent.ts";
+import {qualificationSlot,authorizedWindow,QUALIFY_HOURS} from "../app/lib/prospect-outreach-policy.ts";
+test("public address and internal approval do not authorize a commercial email",()=>{
+ const now=new Date("2026-12-14T12:10:00Z"),row={...blank("prospect"),id:"x",status:"aprovado",email:"contato@loja.com.br",company:"EYAGENCIA"};
+ assert.equal(hasEmailConsent(row,now),false);
+ const allowed={...row,consentDate:"2026-12-13",consentEvidence:"Pedido de diagnóstico em formulário, comprovante 42",consentAddress:row.email,consentRecordedBy:"operator-1"};
+ assert.equal(hasEmailConsent(allowed,now),true);
+ for(const bad of [{consentDate:"2026-12-15"},{consentRecordedBy:"agent:prospect"},{consentAddress:"contato@outra.com.br"},{status:"não contatar"},{status:"em revisão"},{consentEvidence:"público"}])assert.equal(hasEmailConsent({...allowed,...bad},now),false);
+});
+test("qualification has five slots per weekday and an independent authorized window",()=>{
+ for(const hour of QUALIFY_HOURS)assert.equal(qualificationSlot(new Date("2026-12-14T"+String(hour+3).padStart(2,"0")+":30:00Z")),String(hour).padStart(2,"0"));
+ assert.equal(qualificationSlot(new Date("2026-12-19T12:30:00Z")),null);
+ assert.equal(qualificationSlot(new Date("2026-12-14T12:10:00Z")),null);
+ assert.equal(authorizedWindow(new Date("2026-12-18T12:10:00Z")),true);
+ assert.equal(authorizedWindow(new Date("2026-12-18T12:30:00Z")),false);
+});

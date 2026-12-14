@@ -6,8 +6,11 @@ import {archiveAcceptedCopy,deliverWithSentCopy,type SentCopy} from "./prospect-
 import {outreachRecipient} from "./prospect-outreach-policy";
 import {hostOf} from "./prospect-agent-model";
 import type {Brand} from "./prospecting";
+import type {Row} from "./crm-model";
+import {hasEmailConsent} from "./prospect-consent";
 export type OutreachMessage={email:string;site:string;brand:Brand;subject:string;body:string;id:string};
-export async function sendFirstContact(m:OutreachMessage){
+export async function sendFirstContact(m:OutreachMessage,row:Row){
+ if(!hasEmailConsent(row)||row.company!==m.brand||row.email?.toLowerCase()!==m.email.toLowerCase()||row.url!==m.site)return {state:"blocked",reason:"recipient_consent_required"} as const;
  if(!outreachRecipient(m.email,m.site)||/[\r\n]/.test(m.subject)||!m.body.includes("Se preferirem não receber novos contatos comerciais"))return {state:"blocked",reason:"recipient_or_message_invalid"} as const;
  let c:ReturnType<typeof umblerConfig>;
  try{c=umblerConfig("contato",{UMBLER_CONTATO_PASSWORD:process.env.UMBLER_CONTATO_PASSWORD})}catch{return {state:"blocked",reason:"smtp_credential_unavailable"} as const;}

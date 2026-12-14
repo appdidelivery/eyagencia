@@ -1,15 +1,16 @@
 import {NextResponse} from "next/server";
 import {randomUUID} from "node:crypto";
 import {readSnapshot,writeSnapshot,CrmError} from "@/app/lib/crm-blob";
-import {nextProspectReturnDate,type Row} from "@/app/lib/crm-model";
+import {nextProspectReturnDate,todayBR,type Row} from "@/app/lib/crm-model";
 import {buildApproach,type Brand} from "@/app/lib/prospecting";
-import {outreachWindow,outreachRecipient,outreachKey,PILOT_PER_BRAND,canRetryDiscovery,proofWindow,proofPriorRunsSafe} from "@/app/lib/prospect-outreach-policy";
+import {authorizedWindow,qualificationSlot,QUALIFY_HOURS,outreachRecipient,outreachKey,PILOT_PER_BRAND} from "@/app/lib/prospect-outreach-policy";
 import {sendFirstContact,type OutreachMessage} from "@/app/lib/prospect-outreach-mail";
 import {sameBusiness,prospectDraft,candidatesFromOfficialSites,type Candidate} from "@/app/lib/prospect-agent-model";
 import {QUEUE_PATH,normalizeQueue,combineQueue,candidateBatch} from "@/app/lib/prospect-queue";
 import {discover,verifyCandidate,auditCandidate} from "@/app/lib/prospect-agent-network";
 import {approvedMessage,canRecoverPreSmtp} from "@/app/lib/prospect-approved-message";
 import {publicSeed} from "@/app/lib/prospect-public-seed";
+import {hasEmailConsent} from "@/app/lib/prospect-consent";
 export const runtime="nodejs";
 export const dynamic="force-dynamic";
 export const maxDuration=300;
@@ -38,42 +39,32 @@ export async function GET(request:Request){
  if(process.env.VERCEL_ENV!=="production")return json({skipped:"not_production"});
  if(process.env.EY_PROSPECT_AGENT_DISABLED==="1")return json({skipped:"disabled"});
  const params=new URL(request.url).searchParams;
- const recovery=params.get("recovery")==="1";
- const proof=params.get("proof")==="1";
- if((recovery&&params.get("retry")==="1")||(proof&&(recovery||params.get("retry")==="1")))return json({error:"invalid_mode"},400);
- const windowAllowed=()=>proof?proofWindow(new Date()):outreachWindow(new Date(),recovery);
- if(!windowAllowed())return json({skipped:"outside_commercial_window",sent:0});
+ if(params.has("retry")||params.has("recovery")||params.has("proof"))return json({skipped:"legacy_mode_retired",sent:0});
+ const qualify=params.get("qualify")==="1";
+ const slot=qualify?qualificationSlot(new Date()):null;
+ const windowAllowed=()=>!qualify&&authorizedWindow(new Date());
+ if(qualify?!slot:!windowAllowed())return json({skipped:"outside_commercial_window",sent:0});
  const key=process.env.EY_PAGESPEED_API_KEY;
- const date=new Date().toISOString().slice(0,10);
- const primaryPath="ey-crm/prospect-agent/runs/"+date+".json";
- const retry=params.get("retry")==="1";
- const lockPath=proof?"ey-crm/prospect-agent/runs/"+date+"-proof.json":retry?"ey-crm/prospect-agent/runs/"+date+"-retry.json":primaryPath;
+ const date=todayBR();
+ const lockPath="ey-crm/prospect-agent/runs/"+date+(qualify?"-qualify-"+slot:"")+".json";
  let sent=0;
  try{
   const cfg=config(),initial=await snapshot(cfg);
-  if(proof){
-   const [primary,second]=await Promise.all([readSnapshot(primaryPath,cfg),readSnapshot("ey-crm/prospect-agent/runs/"+date+"-retry.json",cfg)]);
-   if(primary?.rows.length!==1||second?.rows.length!==1||!proofPriorRunsSafe(primary.rows[0],second.rows[0],date))return json({skipped:"proof_prior_runs_not_safe",date,sent:0});
-  }
-  // A single EYAGENCIA retry is allowed only after an empty, completed primary run.
-  if(retry){
-   const previous=await readSnapshot(primaryPath,cfg);
-   if(previous?.rows.length!==1||!canRetryDiscovery(previous.rows[0],date))return json({skipped:"retry_not_safe",date});
-  }
   // Each slot is claimed atomically. No retry after uncertain writes or a partial run.
   // Store no email bodies or credentials in the ledger.
   if(await readSnapshot(lockPath,cfg))return json({skipped:"already_claimed",date});
   try{await writeSnapshot([{date,state:"claimed"}],cfg,lockPath);}catch(e){if(e instanceof CrmError&&e.status===409)return json({skipped:"already_claimed",date});throw e;}
-  const brands:Brand[]=proof||retry||recovery?["EYAGENCIA"]:["EYAGENCIA","VELO"];
+  const brands:Brand[]=["EYAGENCIA","VELO"];
   const sentByBrand:Record<Brand,number>={EYAGENCIA:0,VELO:0};
   const sentCopies={saved:0,already_present:0,not_confirmed:0};
   async function dispatch(r:RunResult,expectedStatus:"aprovado"|"em revisão",recoverPreSmtp=false){
-   if(!r.row||!r.message)return;
+   if(qualify||!r.row||!r.message)return;
    if(process.env.EY_PROSPECT_SEND_DISABLED==="1"){r.reason="send_disabled";return;}
    if(!windowAllowed()||sentByBrand[r.brand]>=PILOT_PER_BRAND){r.reason="outside_window_or_cap";return;}
+   if(!hasEmailConsent(r.row)){r.reason="recipient_consent_required";return;}
    const rowId=r.row.id,m=r.message;
    const fresh=await snapshot(cfg),stored=fresh.rows.find(x=>x.id===rowId);
-   if(!stored||stored.status!==expectedStatus||(expectedStatus==="aprovado"||recoverPreSmtp)&&(!approvedMessage(stored,recoverPreSmtp)||stored.notes!==r.row.notes||stored.source!==r.row.source)||stored.email!==m.email||stored.url!==m.site||sameBusiness(fresh.all.filter(x=>x.id!==rowId),{name:stored.title,site:m.site,brand:r.brand,discovery:""},m.email)){r.reason="duplicate_or_blocked";return;}
+   if(!stored||!hasEmailConsent(stored)||stored.status!==expectedStatus||(expectedStatus==="aprovado"||recoverPreSmtp)&&(!approvedMessage(stored,recoverPreSmtp)||stored.notes!==r.row.notes||stored.source!==r.row.source)||stored.email!==m.email||stored.url!==m.site||sameBusiness(fresh.all.filter(x=>x.id!==rowId),{name:stored.title,site:m.site,brand:r.brand,discovery:""},m.email)){r.reason="duplicate_or_blocked";return;}
    // Reserve the company across both brands BEFORE SMTP. A failed or
    // indeterminate send must never be retried automatically.
    const sendPath="ey-crm/prospect-agent/outreach/"+m.id+".json";
@@ -82,7 +73,7 @@ export async function GET(request:Request){
    const recoveryAttempts=recoverPreSmtp?1:0;
    try{await writeSnapshot([{date,state:"claimed",brand:r.brand,rowId,recoveryAttempts}],cfg,sendPath,prior?.version);}
    catch(e){if(e instanceof CrmError&&e.status===409){r.reason="prior_attempt";return;}throw e;}
-   const outcome=await sendFirstContact(m);
+   const outcome=await sendFirstContact(m,stored);
    r.reason=outcome.state==="accepted"?"smtp_accepted":outcome.reason;
    if(outcome.state==="accepted"){
     sent++;sentByBrand[r.brand]++;sentCopies[outcome.sentCopy.state]++;
@@ -104,22 +95,23 @@ export async function GET(request:Request){
   // outcomes and prior correspondence are never automatically retried.
   // One slot per brand; no increase in outreach rate.
   const queued=new Map<Brand,RunResult>();
-  for(const brand of brands){
-   const candidates=initial.rows.filter(r=>r.kind==="prospect"&&r.company===brand&&["aprovado","em revisão"].includes(r.status)&&r.createdBy==="agent:prospect").slice(0,20);
+  if(!qualify)for(const brand of brands){
+   const candidates=initial.rows.filter(r=>r.kind==="prospect"&&r.company===brand&&hasEmailConsent(r)&&r.createdBy==="agent:prospect").slice(0,20);
    for(const row of candidates){
-    const message=approvedMessage(row,true);
+    const message=approvedMessage(row);
     if(!message||sameBusiness(initial.all.filter(x=>x.id!==row.id),{name:row.title,site:row.url,brand,discovery:""},row.email))continue;
     const record=await readSnapshot("ey-crm/prospect-agent/outreach/"+message.id+".json",cfg);
     const recover=Boolean(record&&record.rows.length===1&&canRecoverPreSmtp(record.rows[0],row.id,brand,date));
     if(record&&!recover||!record&&row.status!=="aprovado")continue;
     const result:RunResult={brand,discovered:0,verified:1,audited:0,reason:"approved_queue",row,message};
-    await dispatch(result,row.status==="aprovado"?"aprovado":"em revisão",recover);
+    await dispatch(result,"aprovado",recover);
     queued.set(brand,result);
     break;
    }
   }
   const results:RunResult[]=await Promise.all(brands.map(async (brand):Promise<RunResult>=>{
    const queuedResult=queued.get(brand);if(queuedResult)return queuedResult;
+   if(!qualify)return {brand,discovered:0,verified:0,audited:0,reason:"no_authorized_contact",row:null,message:null};
    if(!key)return {brand,discovered:0,verified:0,audited:0,reason:"pagespeed_key_missing",row:null,message:null};
    let discovered=0,verified=0,audited=0;
    try{
@@ -128,25 +120,29 @@ export async function GET(request:Request){
     const managed=brand==="EYAGENCIA"?normalizeQueue((await readSnapshot<Candidate>(QUEUE_PATH,cfg))?.rows||[]):[];
     const configured=brand==="EYAGENCIA"?candidatesFromOfficialSites(process.env.EY_PROSPECT_OFFICIAL_SITES):[];
     const curated=combineQueue(managed,configured,brand==="EYAGENCIA"?publicSeed:[]).filter(c=>!sameBusiness(initial.all,c));
-    let all:Candidate[];
-    if(recovery||proof){all=curated;if(!all.length)return {brand,discovered,verified,audited,reason:"official_queue_empty",row:null,message:null};}
-    else if(brand==="EYAGENCIA"&&curated.length&&!retry){all=curated;}
-    else{
-     try{all=combineQueue(await discover(brand,retry?2:0),curated);}
-     catch(e){if(!(e instanceof Error&&e.message==="discovery_unavailable"&&curated.length))throw e;all=curated;}
+    // Rotate geographic tiles and curated batches across five daily slots.
+    // After a provider rate limit, no further external discovery for this brand today.
+    const offset=QUALIFY_HOURS.indexOf(Number(slot) as typeof QUALIFY_HOURS[number]);
+    const earlier=await Promise.all(QUALIFY_HOURS.slice(0,offset).map(h=>readSnapshot<{state?:string;results?:{brand?:string;reason?:string}[]}>("ey-crm/prospect-agent/runs/"+date+"-qualify-"+String(h).padStart(2,"0")+".json",cfg)));
+    const limited=earlier.some(x=>x?.rows[0]?.results?.some(r=>r.brand===brand&&r.reason==="discovery_rate_limited"));
+    let all=curated;
+    if(!limited&&curated.length<4){
+     try{all=combineQueue(curated,await discover(brand,offset));}
+     catch(e){if(!curated.length||!(e instanceof Error&&e.message==="discovery_unavailable"))throw e;}
     }
+    if(!all.length&&limited)return {brand,discovered,verified,audited,reason:"discovery_rate_limited",row:null,message:null};
     const eligible=all.filter(c=>!sameBusiness(initial.all,c));
     discovered=eligible.length;
-    const day=Math.floor(Date.now()/86400000)+(retry?2:0);
+    const day=Math.floor(Date.now()/86400000)*5+offset;
     const batch=brand==="EYAGENCIA"?candidateBatch(eligible,day):candidateBatch(eligible,day*4);
     // At most four official sites checked per brand, one PageSpeed call per brand.
     let contacts=await Promise.all(batch.map(verifyCandidate));
-    if(brand==="EYAGENCIA"&&!contacts.some(c=>c!==null&&outreachRecipient(c.email,c.site)&&!sameBusiness(initial.all,c,c.email))){
+    if(!contacts.some(c=>c!==null&&outreachRecipient(c.email,c.site)&&!sameBusiness(initial.all,c,c.email))){
      const remaining=eligible.filter(c=>!batch.includes(c));
      const extra=candidateBatch(remaining,day,4);
      if(extra.length)contacts=contacts.concat(await Promise.all(extra.map(verifyCandidate)));
     }
-    if(brand==="EYAGENCIA"&&!contacts.some(c=>c!==null&&outreachRecipient(c.email,c.site)&&!sameBusiness(initial.all,c,c.email))){
+    if(brand==="EYAGENCIA"&&!limited&&curated.length>=4&&!contacts.some(c=>c!==null&&outreachRecipient(c.email,c.site)&&!sameBusiness(initial.all,c,c.email))){
      try{
       const fallback=combineQueue(await discover(brand,3)).filter(c=>!sameBusiness(initial.all,c)&&!eligible.some(x=>new URL(x.site).hostname===new URL(c.site).hostname));
       discovered+=fallback.length;
@@ -156,11 +152,11 @@ export async function GET(request:Request){
     const valid=contacts.filter(c=>c!==null&&outreachRecipient(c.email,c.site)&&!sameBusiness(initial.all,c,c.email));
     verified=valid.length;
     const c=valid[0];if(!c)return {brand,discovered,verified,audited,reason:"no_verified_contact",row:null,message:null};
-    audited=1;const audit=await auditCandidate(c,key);
+    const audit=await auditCandidate(c,key);audited=1;
     const row=prospectDraft(c,audit,new Date().toISOString(),randomUUID());
     const approach=row?buildApproach(brand,c.name,audit.findings.slice(0,3)):null;
     const message:OutreachMessage|null=row&&approach?{id:outreachKey(c.site),email:c.email,site:c.site,brand,subject:approach.subject,body:approach.body}:null;
-    return {brand,discovered,verified,audited,reason:row?"draft_prepared":"no_actionable_findings",row,message};
+    return {brand,discovered,verified,audited,reason:row?"qualified_awaiting_consent":"no_actionable_findings",row,message};
    }catch(e){const reason=e instanceof Error&&["discovery_unavailable","discovery_rate_limited","discovery_request_rejected","discovery_size","pagespeed_quota","pagespeed_unavailable"].includes(e.message)?e.message:"source_or_audit_unavailable";return {brand,discovered,verified,audited,reason,row:null,message:null};}
   }));
   let added=0;const current=await snapshot(cfg),next=[...current.rows],dedup=[...current.all];const savedIds:string[]=[];
@@ -175,8 +171,8 @@ export async function GET(request:Request){
    if(!stored||!savedIds.every(id=>stored.rows.some(r=>r.id===id&&r.status==="em revisão"&&r.createdBy==="agent:prospect")))throw Error("write_not_verified");
    added=savedIds.length;
   }
-  for(const r of results){if(r.row&&savedIds.includes(r.row.id))await dispatch(r,"em revisão");}
-  const summary={date,retry,recovery,proof,added,results:results.map(({row,message,...rest})=>rest),sent,sentByBrand,sentCopies};
+  // New qualification records never trigger a send. Only the independent approved queue can dispatch.
+  const summary={date,slot:qualify?"qualify-"+slot:"authorized",added,results:results.map(({row,message,...rest})=>({...rest,added:row&&savedIds.includes(row.id)?1:0})),sent,sentByBrand,sentCopies};
   const ledger=await readSnapshot(lockPath,cfg);if(ledger)await writeSnapshot([{...summary,state:"completed"}],cfg,lockPath,ledger.version);
   console.info("[prospect-agent]",summary);return json(summary);
  }catch(e){const code=e instanceof CrmError?"storage_conflict_or_unavailable":e instanceof Error&&["crm_not_initialized","archive_invalid","storage_unavailable","write_not_verified"].includes(e.message)?e.message:"run_failed";console.warn("[prospect-agent]",{date,code,sent});return json({error:code,date,sent,partial:true},503);}

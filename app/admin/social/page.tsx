@@ -3,6 +3,7 @@ import {redirect} from 'next/navigation'
 import {getCrmUser} from '@/app/lib/crm-google-session'
 import {brands,inventory,brandFor,config,safeMedia,safeLink,type Entry} from '@/app/lib/sophia-central'
 import {readSnapshot} from '@/app/lib/crm-blob'
+import {prospectRunSuffixes} from '@/app/lib/prospect-outreach-policy'
 import './sophia.css'
 export const dynamic='force-dynamic'
 export const runtime='nodejs'
@@ -24,11 +25,11 @@ export default async function SophiaCentral({searchParams}:{searchParams:Promise
  const data=await inventory()
  const token=process.env.BLOB_READ_WRITE_TOKEN,storeId=token?.split('_')[3]
  const day=new Intl.DateTimeFormat('sv-SE',{timeZone:'America/Sao_Paulo',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date())
- type Run={date?:string;state?:string;sentByBrand?:{EYAGENCIA?:number};results?:{brand?:string;reason?:string;verified?:number}[]}
+ type Run={date?:string;state?:string;added?:number;sentByBrand?:{EYAGENCIA?:number;VELO?:number};results?:{brand?:string;reason?:string;verified?:number}[]}
  let runs:Run[]|null=null
  if(process.env.VERCEL_ENV==='production'&&token&&storeId&&/^[A-Za-z0-9]+$/.test(storeId)){
   try{
-   const readings=await Promise.all(['','-retry'].map(suffix=>readSnapshot<Run>('ey-crm/prospect-agent/runs/'+day+suffix+'.json',{token,storeId})))
+   const readings=await Promise.all(prospectRunSuffixes.map(suffix=>readSnapshot<Run>('ey-crm/prospect-agent/runs/'+day+suffix+'.json',{token,storeId})))
    runs=readings.flatMap(r=>r?.rows||[])
   }catch{}
  }
@@ -38,8 +39,9 @@ export default async function SophiaCentral({searchParams}:{searchParams:Promise
  const lastRun=runs?.filter(r=>r.state==='completed').at(-1)
  const prospectResult=lastRun?.results?.find(r=>r.brand==='EYAGENCIA')
  const sent=runs===null?null:runs.reduce((total,r)=>total+(r.sentByBrand?.EYAGENCIA||0),0)
+ const qualified=runs===null?null:runs.reduce((total,r)=>total+(r.added||0),0)
  const connection=config('EYAGENCIA')
- const prospectReasons:Record<string,string>={discovery_unavailable:'Fonte de descoberta indisponível',discovery_rate_limited:'Limite do provedor atingido',no_verified_contact:'Nenhum contato validado',pagespeed_key_missing:'Auditoria sem credencial configurada',smtp_accepted:'Envio aceito pelo SMTP',send_disabled:'Envio desativado',approved_queue:'Fila aprovada',no_actionable_findings:'Sem achado acionável',prior_attempt:'Tentativa anterior registrada',duplicate_or_blocked:'Duplicidade ou oposição',draft_prepared:'Rascunho preparado'}
+ const prospectReasons:Record<string,string>={discovery_unavailable:'Fonte de descoberta indisponível',discovery_rate_limited:'Limite do provedor atingido',no_verified_contact:'Nenhum contato validado',pagespeed_key_missing:'Auditoria sem credencial configurada',smtp_accepted:'Envio aceito pelo SMTP',send_disabled:'Envio desativado',approved_queue:'Fila aprovada',no_actionable_findings:'Sem achado acionável',prior_attempt:'Tentativa anterior registrada',duplicate_or_blocked:'Duplicidade ou oposição',draft_prepared:'Rascunho preparado',qualified_awaiting_consent:'Qualificado · aguardando autorização',no_authorized_contact:'Nenhum contato autorizado para envio',recipient_consent_required:'Autorização prévia necessária'}
  const rows=(data?.entries||[]).filter(e=>(!selected||brandFor(e)===selected.slug)&&(!kind||e._type===kind))
  const c=data?.counts
  const active=selected?[selected]:brands
@@ -52,7 +54,7 @@ export default async function SophiaCentral({searchParams}:{searchParams:Promise
  <article><h3>Blog</h3><p><strong>{latestBlog?statuses[latestBlog.status||'']||latestBlog.status||'Sem estado':'Sem registro disponível'}</strong></p><p>Último registro: {date(latestBlog?.date)}</p><p>{latestBlog?.title||'Sem pauta consultável'}</p></article>
  <article><h3>Distribuição social</h3><p><strong>{latestSocial?statuses[latestSocial.status||'']||latestSocial.status||'Sem estado':'Sem registro disponível'}</strong></p><p>Último registro: {date(latestSocial?.date)}</p><p>Motor: {connection.global?'habilitado':'desabilitado'} · Meta: {connection.ig&&connection.fb&&connection.token?'configurada':'incompleta'}</p></article>
  <article><h3>Produção visual</h3><p><strong>{latestAssets?statuses[latestAssets.status||'']||latestAssets.status||'Sem estado':'Sem registro disponível'}</strong></p><p>Último pacote: {date(latestAssets?.date)}</p></article>
- <article><h3>Prospecção · {day}</h3><p><strong>{runs===null?'Ledger indisponível':(prospectResult?.reason?prospectReasons[prospectResult.reason]||prospectResult.reason:null)|| (runs.length?'Execução sem conclusão confirmada':'Nenhum registro hoje')}</strong></p><p>SMTP aceitos: {sent??'—'} · Contatos validados na última execução: {prospectResult?.verified??'—'}</p><p>Descoberta independente da fila de aprovações; histórico e oposição continuam obrigatórios.</p></article>
+ <article><h3>Prospecção · {day}</h3><p><strong>{runs===null?'Ledger indisponível':(prospectResult?.reason?prospectReasons[prospectResult.reason]||prospectResult.reason:null)|| (runs.length?'Execução sem conclusão confirmada':'Nenhum registro hoje')}</strong></p><p>SMTP aceitos: {sent??'—'} · Contatos validados na última execução: {prospectResult?.verified??'—'}</p><p>Novos registros nas duas marcas: {qualified??'—'} / meta de 10 por dia útil. Envio somente com autorização prévia comprovada; histórico e oposição obrigatórios.</p></article>
  <article><h3>IA e custos</h3><p>Autenticação configurada: {process.env.AI_GATEWAY_API_KEY||process.env.VERCEL_OIDC_TOKEN?'sim':'não'}. Saldo e faturamento não confirmados neste painel.</p><p>O custo de cada imagem segue o teto e catálogo verificados no renderizador.</p><a href="https://vercel.com/velo-delivery/~/ai-gateway" target="_blank" rel="noreferrer">Abrir consumo e créditos do AI Gateway</a></article>
  </div></section>
  <section id="marcas" className="sp-section"><h2>Marcas e cronogramas</h2><p>Horários Brasília. Shorts e episódios são metas propostas, não crons ativos.</p><div className="sp-brandgrid">{active.map(b=>{const cfg=config(b.suffix),profile=data?.profiles.find(x=>x.slug===b.slug);return <article key={b.slug}><h3>{b.name}</h3><p>{profile?.audience||b.audience}</p><p><strong>Social:</strong> {b.social}</p><p><strong>Plano audiovisual:</strong> {b.shorts} Shorts e {b.episodes} episódio(s)/semana.</p><p><strong>Pilares:</strong> {profile?.topics?.length?profile.topics.join(' · '):b.pillars}</p><p>Meta: {cfg.ig&&cfg.fb&&cfg.token?'Configuração presente; autorização não testada aqui':'Configuração incompleta'} · Motor geral: {cfg.global?'habilitado':'desabilitado'}</p>{['porcao-de-fe','curtindo-brasil'].includes(b.slug)&&<p>Fila da marca: {cfg.queue?'habilitada':'desabilitada'}</p>}{profile?.brandGuide&&<details><summary>Diretrizes cadastradas</summary><p>{profile.brandGuide}</p></details>}<div className="sp-links"><Link href={'/admin/social?marca='+b.slug+'#acervo'}>Ver acervo</Link>{profile&&<a href={studio+'/intent/edit/id='+encodeURIComponent(profile._id)+';type=socialBrand'}>Editar regras no CMS</a>}</div></article>})}</div></section>

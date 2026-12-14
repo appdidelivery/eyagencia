@@ -109,7 +109,11 @@ export default function Crm(){
  {kind==="contract"&&<>{renderFormField("startDate","Início da vigência","date",!!form.recurring,10)}{renderFormField("endDate","Fim da vigência","date",false,10)}</>}
  {["contract","expense"].includes(kind)&&<label className="ey-check"><input type="checkbox" checked={!!form.recurring} onChange={e=>change("recurring",e.target.checked)}/> Recorrência mensal (geração manual)</label>}
  {["monthly","payment"].includes(kind)&&<label>{kind==="monthly"?"Contrato de origem":"Mensalidade vinculada"}<select className={field} value={form.referenceId||""} onChange={e=>change("referenceId",e.target.value)}><option value="">Avulso / sem vínculo</option>{rows.filter(r=>r.clientId===form.clientId&&r.kind===(kind==="monthly"?"contract":"monthly")).map(r=><option key={r.id} value={r.id}>{r.title} {r.period||""} · {money(r.amountCents)}</option>)}</select></label>}
- {kind==="prospect"&&<>{renderFormField("email","E-mail comercial","email",true)}{renderFormField("source","Fonte oficial do contato","url",true,150)}</>}
+ {kind==="prospect"&&<>{renderFormField("email","E-mail comercial","email",true)}{renderFormField("source","Fonte oficial do contato","url",true,150)}
+ <p className="ey-integration-note">Autorização prévia: registre apenas se o destinatário realmente solicitou ou autorizou e-mail comercial desta marca. E-mail público não é autorização. Guarde o comprovante.</p>
+ {renderFormField("consentDate","Data da autorização do destinatário","date",form.status==="aprovado",10)}
+ <label>Evidência da autorização (canal, referência e contexto)<textarea className={field} rows={3} maxLength={1000} required={form.status==="aprovado"} value={form.consentEvidence||""} onChange={e=>change("consentEvidence",e.target.value)} placeholder="Ex.: solicitação de diagnóstico em formulário, data e referência verificável. Não preencha sem comprovação."/></label>
+ </>}
  {kind==="client"&&<>{renderFormField("email","E-mail","email")}{renderFormField("phone","Telefone / WhatsApp","tel",false,50)}{renderFormField("service","Serviços contratados","text",false,250)}{renderFormField("source","Origem do lead","text",false,150)}</>}
  {renderFormField("owner","Responsável","text",false,150)}{renderFormField("nextAction","Próxima ação","text",false,500)}
  <label>Prioridade<select className={field} value={form.priority||"normal"} onChange={e=>change("priority",e.target.value)}>{["baixa","normal","alta","urgente"].map(s=><option key={s}>{s}</option>)}</select></label>
