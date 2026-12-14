@@ -28,3 +28,17 @@ export function canRetryDiscovery(value:unknown,date:string){
  const velo=r.results.find(x=>x?.brand==="VELO");
  return !!ey&&!!velo&&ey.audited===0&&ey.verified===0&&["discovery_unavailable","no_verified_contact"].includes(ey.reason)&&velo.audited===0&&velo.verified===0&&["discovery_unavailable","no_verified_contact"].includes(velo.reason);
 }
+
+ // Explicit owner-approved, one-off production verification. No recurring
+ // expansion of the commercial window; disabled after this local date.
+export function proofWindow(now:Date){
+ const local=new Intl.DateTimeFormat("sv-SE",{timeZone:"America/Sao_Paulo",year:"numeric",month:"2-digit",day:"2-digit",hour:"2-digit",hourCycle:"h23"}).format(now);
+ return /^2026-12-14 1[56]$/.test(local);
+}
+export function proofPriorRunsSafe(primary:unknown,retry:unknown,date:string){
+ return [primary,retry].every(value=>{
+  if(!value||typeof value!=="object")return false;
+  const v=value as {date?:unknown;state?:unknown;sent?:unknown;added?:unknown;results?:unknown};
+  return v.date===date&&v.state==="completed"&&v.sent===0&&v.added===0&&Array.isArray(v.results)&&v.results.length>0&&v.results.every(r=>r&&r.verified===0&&r.audited===0&&["discovery_unavailable","no_verified_contact"].includes(r.reason));
+ });
+}

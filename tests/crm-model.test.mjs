@@ -224,3 +224,15 @@ test("only durable pre-SMTP IMAP blocks qualify for one later-day recovery",()=>
  assert.equal(canRecoverPreSmtp(rec,"p1","EYAGENCIA","2026-12-14"),true);
  for(const bad of [{state:"uncertain"},{state:"claimed"},{state:"accepted"},{reason:"prior_correspondence"},{reason:"smtp: erro"},{recoveryAttempts:1},{date:"2026-12-14"},{rowId:"p2"},{brand:"VELO"}])assert.equal(canRecoverPreSmtp({...rec,...bad},"p1","EYAGENCIA","2026-12-14"),false);
 });
+
+import {proofWindow,proofPriorRunsSafe} from "../app/lib/prospect-outreach-policy.ts";
+test("one-off owner authorized proof window is date bounded and both previous slots must be safe",()=>{
+ assert.equal(proofWindow(new Date("2026-12-14T18:30:00Z")),true);
+ assert.equal(proofWindow(new Date("2026-12-15T18:30:00Z")),false);
+ assert.equal(proofWindow(new Date("2026-12-14T20:00:00Z")),false);
+ const r={date:"2026-12-14",state:"completed",sent:0,added:0,results:[{verified:0,audited:0,reason:"discovery_unavailable"}]};
+ assert.equal(proofPriorRunsSafe(r,r,r.date),true);
+ assert.equal(proofPriorRunsSafe(r,{...r,sent:1},r.date),false);
+ assert.equal(proofPriorRunsSafe(r,{...r,state:"claimed"},r.date),false);
+ assert.equal(proofPriorRunsSafe(r,{...r,results:[{verified:1,audited:0,reason:"smtp_uncertain"}]},r.date),false);
+});
