@@ -65,3 +65,12 @@ test('expanded recovery inventory covers editorial metrics and budget',()=>{
    assert.deepEqual(checkArticleQuality(draft,[]),[],draft.slug)
  }
 })
+
+import {freshOfficialEvidence} from '../app/api/content-agent/evidence.ts'
+test('cache oficial mantém data original, bloqueia URL inventada e expiração',()=>{
+ const now=Date.parse('2026-12-14T12:00:00Z'),row={id:'anpd-ia',url:'https://www.gov.br/anpd/pt-br/sandbox/por-que-inteligencia-artificial',excerpt:'Trecho oficial de teste. '.repeat(30),retrievedAt:'2026-12-14T06:00:00Z'}
+ assert.equal(freshOfficialEvidence([row],now)[0].retrievedAt,row.retrievedAt)
+ assert.deepEqual(freshOfficialEvidence([{...row,url:'https://example.org/'}],now),[])
+ assert.deepEqual(freshOfficialEvidence([{...row,retrievedAt:'2026-12-12T00:00:00Z'}],now),[])
+ assert.deepEqual(freshOfficialEvidence([{...row,retrievedAt:'2026-12-15T00:00:00Z'}],now),[])
+})

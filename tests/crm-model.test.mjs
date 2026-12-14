@@ -203,3 +203,11 @@ test("fila oficial preserva origem, deduplica e não aceita domínio divergente"
  assert.throws(()=>normalizeQueue([{...a,discovery:b.site}]));assert.throws(()=>normalizeQueue(Array(81).fill(a)));
  assert.deepEqual(candidateBatch(q,1,1),[q[1]]);assert.deepEqual(candidateBatch(q,2,1),[q[0]]);
 });
+
+import {approvedMessage} from "../app/lib/prospect-approved-message.ts";
+test("fila aprovada exige aprovação explícita, fonte oficial e texto revisado",()=>{
+ const notes="Diagnóstico\n\nASSUNTO: Empresa — sugestão\n\nOlá, equipe!\n\nSe preferirem não receber novos contatos comerciais, basta responder.\n\nFOLLOW-UP (rascunho; não programado): Não enviar automaticamente.";
+ const row={...blank("prospect"),id:"test",company:"EYAGENCIA",status:"aprovado",createdBy:"agent:prospect",email:"contato@empresa.com.br",url:"https://empresa.com.br/",source:"https://empresa.com.br/contato",notes};
+ const message=approvedMessage(row);assert.equal(message?.subject,"Empresa — sugestão");assert.match(message.body,/não receber novos contatos/);
+ for(const bad of [{status:"em revisão"},{status:"não contatar"},{company:"VELO"},{createdBy:"manual"},{source:"https://outro.com.br"},{email:"nome@empresa.com.br"},{notes:"incompleto"}])assert.equal(approvedMessage({...row,...bad}),null);
+});

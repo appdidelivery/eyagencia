@@ -3,19 +3,54 @@ import {outreachRecipient} from "./prospect-outreach-policy";
 import {Resolver} from "node:dns/promises";
 import {checkServerIdentity} from "node:tls";
 import {publicSite,interpretAudit,type Brand} from "./prospecting";
-import {isPublicIPv4,hostOf,candidatesFromOsm,discoveryQuery,officialEmails,businessMentioned,type Candidate,type VerifiedCandidate} from "./prospect-agent-model";
+import {isPublicIPv4,hostOf,candidatesFromOsm,discoveryQuery,officialEmails,businessMentioned,candidatesFromOfficialSites,type Candidate,type VerifiedCandidate} from "./prospect-agent-model";
 
 const USER_AGENT="EYAGENCIA-ProspectAgent/1.0 (+https://eyagencia.com.br/)";
 const MAX_HTML=512*1024;
 const endpoints=["https://overpass.private.coffee/api/interpreter","https://overpass-api.de/api/interpreter","https://maps.mail.ru/osm/tools/overpass/api/interpreter"];
 export async function discover(brand:Brand,offset=0){
  const day=Math.floor(Date.now()/86400000)+offset;
- const first=await discoverTile(brand,day,endpoints);
- if(first.candidates.length||brand!=="EYAGENCIA")return first.candidates;
- // One additional region, preferring the working provider. On transient
- // provider failures, the remaining providers may be tried; 429 stays fail-closed.
- console.info("[prospect-discovery]",{brand,reason:"empty_tile_fallback"});
- return (await discoverTile(brand,day+1,[first.endpoint,...endpoints.filter(e=>e!==first.endpoint)])).candidates;
+ if(brand==="EYAGENCIA"&&offset===3)return discoverWikidata(day);
+ try{
+  const first=await discoverTile(brand,day,endpoints);
+  if(first.candidates.length||brand!=="EYAGENCIA")return first.candidates;
+  const second=await discoverTile(brand,day+1,[first.endpoint,...endpoints.filter(e=>e!==first.endpoint)]);
+  if(second.candidates.length)return second.candidates;
+ }catch(error){
+  if(brand!=="EYAGENCIA"||!(error instanceof Error)||error.message!=="discovery_unavailable")throw error;
+ }
+ if(brand!=="EYAGENCIA")return [];
+ return discoverWikidata(day);
+}
+// Wikidata supplies candidate names and official-site links only; all contacts
+// still require independent identity, robots, DNS/TLS and official mailto checks.
+async function discoverWikidata(day:number):Promise<Candidate[]>{
+ const provider="query.wikidata.org";
+ const offset=((day%2)+2)%2*12;
+ const query=`SELECT DISTINCT ?item ?name ?site WHERE {
+  VALUES ?type { wd:Q4830453 wd:Q783794 wd:Q6881511 }
+  VALUES ?city { wd:Q132997 wd:Q173849 }
+  ?item wdt:P159 ?city; wdt:P31 ?type; wdt:P856 ?site; rdfs:label ?name .
+  FILTER(LANG(?name)="pt") FILTER(STRSTARTS(STR(?site),"https://"))
+ } ORDER BY ?item LIMIT 12 OFFSET ${offset}`;
+ try{
+  const response=await fetch("https://query.wikidata.org/sparql?"+new URLSearchParams({query,format:"json"}),{
+   headers:{"User-Agent":USER_AGENT,Accept:"application/sparql-results+json"},cache:"no-store",redirect:"error",signal:AbortSignal.timeout(12000)
+  });
+  if(response.status===429)throw Error("discovery_rate_limited");
+  if(!response.ok)throw Error("discovery_unavailable");
+  const raw=await response.text();if(raw.length>250000)throw Error("discovery_size");
+  const data=JSON.parse(raw);
+  if(!Array.isArray(data?.results?.bindings))throw Error("discovery_unavailable");
+  if(data.results.bindings.length===0&&offset>0)return [];
+  const candidates=candidatesFromOfficialSites(JSON.stringify(data.results.bindings.slice(0,12).map((b:{name?:{value?:string};site?:{value?:string}})=>({name:b.name?.value,site:b.site?.value,discovery:b.site?.value}))));
+  console.info("[prospect-discovery]",{brand:"EYAGENCIA",provider,count:candidates.length});
+  return candidates;
+ }catch(e){
+  if(e instanceof Error&&["discovery_rate_limited","discovery_size"].includes(e.message))throw e;
+  console.warn("[prospect-discovery]",{brand:"EYAGENCIA",provider,reason:"discovery_unavailable"});
+  throw Error("discovery_unavailable");
+ }
 }
 async function discoverTile(brand:Brand,day:number,endpoints:string[]){
  const {tile,query}=discoveryQuery(brand,day);
