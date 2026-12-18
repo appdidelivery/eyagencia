@@ -2,10 +2,23 @@ import type {Row} from "./crm-model.ts";
 import {hostOf} from "./prospect-agent-model.ts";
 import {outreachRecipient,outreachKey} from "./prospect-outreach-policy.ts";
 import type {OutreachMessage} from "./prospect-outreach-mail.ts";
-// Only explicit CRM approvals of previously audited agent drafts, never manual
-// imports or rows marked "em revisão". Preserve the reviewed body verbatim.
-export function approvedMessage(row:Row,recoverPreSmtp=false):OutreachMessage|null{
- if(row.kind!=="prospect"||(row.company!=="EYAGENCIA"&&row.company!=="VELO")||(row.status!=="aprovado"&&!(recoverPreSmtp&&row.status==="em revisão"))||row.createdBy!=="agent:prospect"||!row.email||!row.url||!row.source||!outreachRecipient(row.email,row.url)||hostOf(row.source)!==hostOf(row.url))return null;
+import {hasEmailConsent} from "./prospect-consent.ts";
+import {buildApproach} from "./prospecting.ts";
+// EYAGENCIA may send the standard audited draft without operator sign-off.
+// Recipient permission remains independent and mandatory.
+export function queuedMessage(row:Row){
+ if(!hasEmailConsent(row))return null;
+ const automatic=row.company==="EYAGENCIA"&&row.status==="em revisão";
+ const message=approvedMessage(row,automatic);
+ if(!message||!automatic)return message;
+ const report=row.notes.split("\n\nMedição mobile:")[0];
+ const first=report.match(/\n1\. ([^\n]+?) — ([^\n]+)\nSugestão: [^\n]+\nFonte: (https:\/\/[^\s]+) \| ([^\s]+)/);
+ if(!first||!row.title.trim()||!hostOf(row.url)||hostOf(first[3])!==hostOf(row.url)||!Number.isFinite(Date.parse(first[4])))return null;
+ const expected=buildApproach("EYAGENCIA",row.title,[{title:first[1],detail:first[2],url:first[3],observedAt:first[4]}]);
+ return expected.subject===message.subject&&expected.body===message.body?message:null;
+}
+export function approvedMessage(row:Row,automatic=false):OutreachMessage|null{
+ if(row.kind!=="prospect"||(row.company!=="EYAGENCIA"&&row.company!=="VELO")||(row.status!=="aprovado"&&!(automatic&&row.company==="EYAGENCIA"&&row.status==="em revisão"))||row.createdBy!=="agent:prospect"||!row.email||!row.url||!row.source||!outreachRecipient(row.email,row.url)||hostOf(row.source)!==hostOf(row.url))return null;
  const marker="\n\nASSUNTO: ", end="\n\nFOLLOW-UP (rascunho; não programado): ";
  const start=(row.notes||"").indexOf(marker), stop=(row.notes||"").indexOf(end,start+marker.length);
  if(start<0||stop<0)return null;

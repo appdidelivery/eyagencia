@@ -8,7 +8,7 @@ import {sendFirstContact,type OutreachMessage} from "@/app/lib/prospect-outreach
 import {sameBusiness,prospectDraft,candidatesFromOfficialSites,type Candidate} from "@/app/lib/prospect-agent-model";
 import {QUEUE_PATH,normalizeQueue,combineQueue,candidateBatch} from "@/app/lib/prospect-queue";
 import {discover,verifyCandidate,auditCandidate} from "@/app/lib/prospect-agent-network";
-import {approvedMessage,canRecoverPreSmtp} from "@/app/lib/prospect-approved-message";
+import {queuedMessage,canRecoverPreSmtp} from "@/app/lib/prospect-approved-message";
 import {publicSeed} from "@/app/lib/prospect-public-seed";
 import {hasEmailConsent} from "@/app/lib/prospect-consent";
 export const runtime="nodejs";
@@ -64,7 +64,8 @@ export async function GET(request:Request){
    if(!hasEmailConsent(r.row)){r.reason="recipient_consent_required";return;}
    const rowId=r.row.id,m=r.message;
    const fresh=await snapshot(cfg),stored=fresh.rows.find(x=>x.id===rowId);
-   if(!stored||!hasEmailConsent(stored)||stored.status!==expectedStatus||(expectedStatus==="aprovado"||recoverPreSmtp)&&(!approvedMessage(stored,recoverPreSmtp)||stored.notes!==r.row.notes||stored.source!==r.row.source)||stored.email!==m.email||stored.url!==m.site||sameBusiness(fresh.all.filter(x=>x.id!==rowId),{name:stored.title,site:m.site,brand:r.brand,discovery:""},m.email)){r.reason="duplicate_or_blocked";return;}
+   const confirmed=stored&&queuedMessage(stored);
+   if(!stored||!confirmed||confirmed.brand!==m.brand||confirmed.subject!==m.subject||confirmed.body!==m.body||stored.status!==expectedStatus||stored.notes!==r.row.notes||stored.source!==r.row.source||stored.email!==m.email||stored.url!==m.site||sameBusiness(fresh.all.filter(x=>x.id!==rowId),{name:stored.title,site:m.site,brand:r.brand,discovery:""},m.email)){r.reason="duplicate_or_blocked";return;}
    // Reserve the company across both brands BEFORE SMTP. A failed or
    // indeterminate send must never be retried automatically.
    const sendPath="ey-crm/prospect-agent/outreach/"+m.id+".json";
@@ -96,15 +97,16 @@ export async function GET(request:Request){
   // One slot per brand; no increase in outreach rate.
   const queued=new Map<Brand,RunResult>();
   if(!qualify)for(const brand of brands){
-   const candidates=initial.rows.filter(r=>r.kind==="prospect"&&r.company===brand&&hasEmailConsent(r)&&r.createdBy==="agent:prospect").slice(0,20);
+   const candidates=initial.rows.filter(r=>r.kind==="prospect"&&r.company===brand&&hasEmailConsent(r)&&r.createdBy==="agent:prospect");
    for(const row of candidates){
-    const message=approvedMessage(row);
+    if(row.status!=="aprovado"&&row.status!=="em revisão")continue;
+    const message=queuedMessage(row);
     if(!message||sameBusiness(initial.all.filter(x=>x.id!==row.id),{name:row.title,site:row.url,brand,discovery:""},row.email))continue;
     const record=await readSnapshot("ey-crm/prospect-agent/outreach/"+message.id+".json",cfg);
     const recover=Boolean(record&&record.rows.length===1&&canRecoverPreSmtp(record.rows[0],row.id,brand,date));
-    if(record&&!recover||!record&&row.status!=="aprovado")continue;
+    if(record&&!recover)continue;
     const result:RunResult={brand,discovered:0,verified:1,audited:0,reason:"approved_queue",row,message};
-    await dispatch(result,"aprovado",recover);
+    await dispatch(result,row.status,recover);
     queued.set(brand,result);
     break;
    }
@@ -171,7 +173,7 @@ export async function GET(request:Request){
    if(!stored||!savedIds.every(id=>stored.rows.some(r=>r.id===id&&r.status==="em revisão"&&r.createdBy==="agent:prospect")))throw Error("write_not_verified");
    added=savedIds.length;
   }
-  // New qualification records never trigger a send. Only the independent approved queue can dispatch.
+  // New qualification records never trigger a send. Only the independent consent-checked queue can dispatch.
   const summary={date,slot:qualify?"qualify-"+slot:"authorized",added,results:results.map(({row,message,...rest})=>({...rest,added:row&&savedIds.includes(row.id)?1:0})),sent,sentByBrand,sentCopies};
   const ledger=await readSnapshot(lockPath,cfg);if(ledger)await writeSnapshot([{...summary,state:"completed"}],cfg,lockPath,ledger.version);
   console.info("[prospect-agent]",summary);return json(summary);
