@@ -1,7 +1,7 @@
 import {createHmac,randomInt,randomUUID,timingSafeEqual} from "node:crypto";
 import nodemailer from "nodemailer";
 import {readSnapshot,writeSnapshot,CrmError} from "../../lib/crm-blob";
-import {type Row,todayBR} from "../../lib/crm-model";
+import {blank,type Row,todayBR} from "../../lib/crm-model";
 import {umblerConfig} from "../../lib/umbler-config";
 import {auditCandidate} from "../../lib/prospect-agent-network";
 import {parseLead,report,leadRow} from "../../lib/diagnostico";
@@ -61,12 +61,13 @@ export async function POST(req:Request){
   const crm="ey-crm/records-v1.json",id=randomUUID();
   let saved=false,sent=false;
   const row=leadRow(l,id,new Date(),body,scores?"Entrega por e-mail pendente.":"Medição indisponível. Sem envio de relatório.");
+  const task:Row={...blank("task"),id:randomUUID(),clientId:id,company:"EYAGENCIA",title:"Responder ao pedido de diagnóstico • "+l.company,date:row.followUpDate||"",owner:"EYAGENCIA",notes:"Contato por e-mail solicitado. Confira o histórico e eventuais pedidos de descadastro antes de responder. "+l.site,createdBy:row.createdBy,createdAt:row.createdAt,updatedAt:row.updatedAt,updatedBy:row.updatedBy};
   async function persist(update:boolean){
    for(let i=0;i<3;i++){
-    const db=await readSnapshot<Row>(crm,cfg);if(!db||db.rows.length>=9999)return false;
+    const db=await readSnapshot<Row>(crm,cfg);if(!db||(!update&&db.rows.length>9998))return false;
     if(update&&!db.rows.some(x=>x.id===id))return false;
     if(!update&&db.rows.some(x=>x.createdBy==="form:diagnostico"&&x.email===l.email&&x.url===l.site&&x.date===row.date&&x.notes.includes("Relatório aceito pelo servidor.")&&(!l.contact||x.followUpDate)))return true;
-    const rows=update?db.rows.map(x=>x.id===id?{...x,notes:x.notes.replace("Entrega por e-mail pendente.",sent?"Relatório aceito pelo servidor.":"Envio não confirmado. Não reenviar automaticamente.")}:x):[...db.rows,row];
+    const rows=update?db.rows.map(x=>x.id===id?{...x,notes:x.notes.replace("Entrega por e-mail pendente.",sent?"Relatório aceito pelo servidor.":"Envio não confirmado. Não reenviar automaticamente.")}:x):[...db.rows,row,...(l.contact?[task]:[])];
     try{await writeSnapshot(rows,cfg,crm,db.version);return true}catch(e){if(!(e instanceof CrmError&&e.status===409))throw e}
    }return false;
   }
