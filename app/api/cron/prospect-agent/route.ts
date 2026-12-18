@@ -64,8 +64,9 @@ export async function GET(request:Request){
    if(!hasEmailConsent(r.row)){r.reason="recipient_consent_required";return;}
    const rowId=r.row.id,m=r.message;
    const fresh=await snapshot(cfg),stored=fresh.rows.find(x=>x.id===rowId);
-   const confirmed=stored&&queuedMessage(stored);
-   if(!stored||!confirmed||confirmed.brand!==m.brand||confirmed.subject!==m.subject||confirmed.body!==m.body||stored.status!==expectedStatus||stored.notes!==r.row.notes||stored.source!==r.row.source||stored.email!==m.email||stored.url!==m.site||sameBusiness(fresh.all.filter(x=>x.id!==rowId),{name:stored.title,site:m.site,brand:r.brand,discovery:""},m.email)){r.reason="duplicate_or_blocked";return;}
+   if(!stored||!hasEmailConsent(stored)){r.reason="recipient_consent_required";return;}
+   const confirmed=queuedMessage(stored);
+   if(!confirmed||confirmed.brand!==m.brand||confirmed.subject!==m.subject||confirmed.body!==m.body||stored.status!==expectedStatus||stored.notes!==r.row.notes||stored.source!==r.row.source||stored.email!==m.email||stored.url!==m.site||sameBusiness(fresh.all.filter(x=>x.id!==rowId),{name:stored.title,site:m.site,brand:r.brand,discovery:""},m.email)){r.reason="duplicate_or_blocked";return;}
    // Reserve the company across both brands BEFORE SMTP. A failed or
    // indeterminate send must never be retried automatically.
    const sendPath="ey-crm/prospect-agent/outreach/"+m.id+".json";
