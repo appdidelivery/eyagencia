@@ -1,3 +1,5 @@
+import {findProspectWhatsApp} from "@/app/lib/prospect-agent-network";
+export const maxDuration=75;
 import { NextResponse } from "next/server";
 import { randomUUID } from "node:crypto";
 import { modules, clientOptional, validDate, validPeriod, todayBR, canGenerate, companyOf, type Kind, type Row, type Item, type Company } from "@/app/lib/crm-model";
@@ -144,6 +146,11 @@ export async function POST(request:Request){
   const raw=await request.text();if(raw.length>20000)throw new CrmError("Registro muito extenso.",413);
   let payload;try{payload=JSON.parse(raw);}catch{throw new CrmError("JSON inválido.",400);}
   const current=await load();
+  if(payload.action==="find-whatsapp"){
+   const row=current.rows.find(r=>r.id===payload.id&&r.kind==="prospect"&&r.company==="EYAGENCIA"&&["em revisão","aprovado"].includes(r.status));
+   if(!row||row.createdBy!=="agent:prospect")return json({phones:[]});
+   return json({phones:await findProspectWhatsApp(row.url,row.title,row.source||"").catch(()=>[])});
+  }
   if(payload.version!==current.version)throw new CrmError("Outra alteração ocorreu. Recarregue o painel antes de salvar.",409);
   const id=payload.id===null?randomUUID():payload.id;
   if(typeof id!=="string"||id.length>100)throw new CrmError("Identificador inválido.",400);

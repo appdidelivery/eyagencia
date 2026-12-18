@@ -2,7 +2,7 @@ import {buildApproach,publicSite,prospectBlocked,type Audit,type Brand} from "./
 import {blank,type Row} from "./crm-model.ts";
 
 export type Candidate={name:string;site:string;discovery:string;brand:Brand};
-export type VerifiedCandidate=Candidate&{email:string;source:string};
+export type VerifiedCandidate=Candidate&{email:string;source:string;phone?:string};
 export function hostOf(value:string){try{return new URL(publicSite(value)).hostname.toLowerCase().replace(/^www\./,"");}catch{return "";}}
 export function normalizeBusiness(value:string){return value.normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase().replace(/[^a-z0-9]+/g," ").trim();}
 export function isPublicIPv4(ip:string){
@@ -84,5 +84,5 @@ export function prospectDraft(c:VerifiedCandidate,audit:Audit,now:string,id:stri
  const draft=buildApproach(c.brand,c.name,audit.findings.slice(0,3));
  const notes=[draft.report,"Medição mobile: performance "+(audit.scores.performance??"n/d")+"; SEO "+(audit.scores.seo??"n/d")+"; acessibilidade "+(audit.scores.accessibility??"n/d"),"Descoberta: "+c.discovery+(hostOf(c.discovery)==="openstreetmap.org"?" · © contribuidores OpenStreetMap (https://www.openstreetmap.org/copyright)":" · site oficial verificado"),"Fonte pública do e-mail: "+c.source,"REMETENTE CORPORATIVO: "+draft.sender,"ASSUNTO: "+draft.subject,draft.body,"FOLLOW-UP (rascunho; não programado): "+draft.followup].join("\n\n");
  if(notes.length>5000)return null;
- return {...blank("prospect"),id,title:c.name,company:c.brand,email:c.email,url:c.site,source:c.source,notes,priority:draft.priority,owner:"Agente de prospecção",status:"em revisão",nextAction:c.brand==="EYAGENCIA"?"Com autorização do destinatário registrada, o SDR envia a abordagem padrão automaticamente.":"Obter e registrar autorização prévia do destinatário antes de aprovar qualquer e-mail; validar histórico e oposição.",createdAt:now,updatedAt:now,createdBy:"agent:prospect",updatedBy:"agent:prospect"};
+ return {...blank("prospect"),id,title:c.name,company:c.brand,email:c.email,phone:c.brand==="EYAGENCIA"?c.phone||"":"",url:c.site,source:c.source,notes,priority:draft.priority,owner:"Agente de prospecção",status:"em revisão",nextAction:c.brand==="EYAGENCIA"?"Com autorização do destinatário registrada, o SDR envia a abordagem padrão automaticamente.":"Obter e registrar autorização prévia do destinatário antes de aprovar qualquer e-mail; validar histórico e oposição.",createdAt:now,updatedAt:now,createdBy:"agent:prospect",updatedBy:"agent:prospect"};
 }

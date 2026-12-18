@@ -1,9 +1,10 @@
+import {officialWhatsApps} from "./prospect-whatsapp.ts";
 import {request} from "node:https";
-import {outreachRecipient} from "./prospect-outreach-policy";
+import {outreachRecipient} from "./prospect-outreach-policy.ts";
 import {Resolver} from "node:dns/promises";
 import {checkServerIdentity} from "node:tls";
-import {publicSite,interpretAudit,type Brand} from "./prospecting";
-import {isPublicIPv4,hostOf,candidatesFromOsm,discoveryQuery,officialEmails,businessMentioned,candidatesFromOfficialSites,type Candidate,type VerifiedCandidate} from "./prospect-agent-model";
+import {publicSite,interpretAudit,type Brand} from "./prospecting.ts";
+import {isPublicIPv4,hostOf,candidatesFromOsm,discoveryQuery,officialEmails,businessMentioned,candidatesFromOfficialSites,type Candidate,type VerifiedCandidate} from "./prospect-agent-model.ts";
 
 const USER_AGENT="EYAGENCIA-ProspectAgent/1.0 (+https://eyagencia.com.br/)";
 const MAX_HTML=512*1024;
@@ -126,7 +127,8 @@ export async function verifyCandidate(c:Candidate):Promise<VerifiedCandidate|nul
   if(page.status!==200)return reject("site_http_"+page.status);
   if(!businessMentioned(page.body,c.name))return reject("business_identity_not_verified");
   const first=officialEmails(page.body,c.site).find(e=>outreachRecipient(e,c.site));
-  if(first)return {...c,email:first,source:c.site};
+  const phones=c.brand==="EYAGENCIA"?officialWhatsApps(page.body):[];
+  if(first)return {...c,email:first,source:c.site,phone:phones.length===1?phones[0]:""};
   // The operator-curated source must still be on the same origin, HTTPS,
   // subject to the same DNS/TLS, robots and explicit mailto checks.
   const direct=c.discovery!==c.site&&new URL(c.discovery).origin===u.origin?c.discovery:null;
@@ -136,7 +138,7 @@ export async function verifyCandidate(c:Candidate):Promise<VerifiedCandidate|nul
    const contact=await fetchPage(source);
    if(contact.status!==200)continue;
    const email=officialEmails(contact.body,c.site).find(e=>outreachRecipient(e,c.site));
-   if(email)return {...c,email,source};
+   if(email){const found=c.brand==="EYAGENCIA"?[...new Set([...phones,...officialWhatsApps(contact.body)])]:[];return {...c,email,source,phone:found.length===1?found[0]:""};}
   }
  }catch(e){return reject(e instanceof Error?(("code" in e&&typeof e.code==="string")?e.code:e.message.match(/^[a-z_]+$/)?e.message:e.name):"unknown");}
  return reject("no_eligible_official_email");
@@ -149,4 +151,21 @@ export async function auditCandidate(c:VerifiedCandidate,key:string){
  const data=await r.json();const final=data?.lighthouseResult?.finalDisplayedUrl||data?.lighthouseResult?.finalUrl;
  if(typeof final!=="string"||hostOf(final)!==hostOf(c.site))throw Error("pagespeed_unavailable");
  return interpretAudit(data,c.site,new Date().toISOString());
+}
+
+export async function findProspectWhatsApp(site:string,name:string,source:string){
+ const u=new URL(publicSite(site));
+ const robots=await fetchPage(u.origin+"/robots.txt");
+ if(![200,404,410].includes(robots.status)||!robotsAllows(robots.body,u.pathname))return [];
+ const home=await fetchPage(u.href);
+ if(home.status!==200||!businessMentioned(home.body,name))return [];
+ const numbers=new Map<string,string>();
+ for(const n of officialWhatsApps(home.body))numbers.set(n,u.href);
+ const links=new Set(contactLinks(home.body,u.href));
+ try{const other=new URL(publicSite(source));if(other.origin===u.origin&&other.href!==u.href)links.add(other.href)}catch{}
+ for(const link of links){
+  if(numbers.size||!robotsAllows(robots.body,new URL(link).pathname))continue;
+  try{const page=await fetchPage(link);if(page.status===200)for(const n of officialWhatsApps(page.body))numbers.set(n,link)}catch{}
+ }
+ return [...numbers].slice(0,6).map(([phone,source])=>({phone,source}));
 }
