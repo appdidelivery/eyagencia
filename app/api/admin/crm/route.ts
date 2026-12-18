@@ -1,3 +1,5 @@
+import {searchQuery,collect,duplicate} from "@/app/lib/lead-board";
+import {whatsappNumber} from "@/app/lib/prospect-whatsapp";
 import {findProspectWhatsApp} from "@/app/lib/prospect-agent-network";
 export const maxDuration=75;
 import { NextResponse } from "next/server";
@@ -107,8 +109,10 @@ function validate(input:unknown,rows:RecordData[],existing?:Row):Item{
  const followUpDate=v.followUpDate===undefined?(existing?.followUpDate||""):string("followUpDate",10,true);
  if(followUpDate&&(!validDate(followUpDate)||kind!=="prospect"))throw new CrmError("Data de retorno inválida.",400);
  if(kind==="prospect"){
-  if(!email||!company||!source||!notes||!url)throw new CrmError("Prospecção exige empresa, e-mail, fonte e diagnóstico.",400);
-  try{publicSite(url);publicSite(source);}catch{throw new CrmError("Informe fontes HTTPS públicas válidas.",400);}
+  const manual=company==="EYAGENCIA"&&existing?.createdBy!=="agent:prospect";
+  if(!company||!source||(!manual&&(!notes||!email||!url))||(manual&&!email&&!whatsappNumber(phone)&&!url))throw new CrmError("Informe a fonte e um contato comercial ou site válido.",400);
+  if(manual&&(!existing||existing.phone!==phone||existing.url!==url||existing.title!==title)&&duplicate(rows,{title,url,source,email,phone},existing?.id))throw new CrmError("Empresa já cadastrada ou bloqueada. Confira o histórico.",409);
+  try{if(url)publicSite(url);publicSite(source);}catch{throw new CrmError("Informe fontes HTTPS públicas válidas.",400);}
   if(!existing){if(status!=="em revisão"||prospectBlocked(rows,email))throw new CrmError("Contato duplicado, ativo ou bloqueado. Revise o histórico.",409);}
   if(existing&&existing.company!==company)throw new CrmError("A marca de uma oportunidade existente não pode ser alterada.",409);
   if(existing?.status==="não contatar"&&(status!=="não contatar"||email.toLowerCase()!==(existing.email||"").toLowerCase()))throw new CrmError("Oposição registrada: mantenha o bloqueio de contato.",409);
@@ -146,12 +150,42 @@ export async function POST(request:Request){
   const raw=await request.text();if(raw.length>20000)throw new CrmError("Registro muito extenso.",413);
   let payload;try{payload=JSON.parse(raw);}catch{throw new CrmError("JSON inválido.",400);}
   const current=await load();
+  if(payload.action==="search-businesses"){
+   const {city,uf,segment}=payload;
+   if(typeof city!=="string"||typeof uf!=="string"||typeof segment!=="string")throw new CrmError("Dados inválidos.",400);
+   let query;try{query=searchQuery(segment,city.trim(),uf)}catch{throw new CrmError("Revise segmento, município e UF.",400)}
+   for(const endpoint of ["https://overpass-api.de/api/interpreter","https://overpass.private.coffee/api/interpreter"]){
+    try{
+     const response=await fetch(endpoint+"?"+new URLSearchParams({data:query}),{headers:{"User-Agent":"EYAGENCIA-ProspectAgent/1.0 (+https://eyagencia.com.br/)",Accept:"application/json"},cache:"no-store",redirect:"error",signal:AbortSignal.timeout(22000)});
+     if(response.status===429)break;
+     if(!response.ok)continue;
+     const raw=await response.text();if(raw.length>2500000)continue;
+     const data=JSON.parse(raw);
+     if(!data.remark&&Array.isArray(data.elements))return json(collect(data.elements,segment,city.trim(),uf,current.rows));
+    }catch{}
+   }
+   throw new CrmError("Busca pública temporariamente indisponível. Tente novamente ou cadastre uma empresa manualmente.",503);
+  }
   if(payload.action==="find-whatsapp"){
    const row=current.rows.find(r=>r.id===payload.id&&r.kind==="prospect"&&r.company==="EYAGENCIA"&&["em revisão","aprovado"].includes(r.status));
-   if(!row||row.createdBy!=="agent:prospect")return json({phones:[]});
+   if(!row||!row.url)return json({phones:[]});
    return json({phones:await findProspectWhatsApp(row.url,row.title,row.source||"").catch(()=>[])});
   }
   if(payload.version!==current.version)throw new CrmError("Outra alteração ocorreu. Recarregue o painel antes de salvar.",409);
+  if(payload.action==="import-businesses"){
+   if(!Array.isArray(payload.items)||!payload.items.length||payload.items.length>10)throw new CrmError("Selecione de 1 a 10 empresas por vez.",400);
+   const rows=[...current.rows],ids:string[]=[],now=new Date().toISOString();
+   for(const raw of payload.items){
+    if(raw?.kind!=="prospect"||raw.company!=="EYAGENCIA"||raw.status!=="em revisão"||raw.consentDate||raw.consentEvidence||!/^https:\/\/www\.openstreetmap\.org\/(node|way|relation)\/\d+$/.test(raw.source))throw new CrmError("Fonte de captação inválida.",400);
+    const item=validate(raw,rows);
+    const id=randomUUID();ids.push(id);
+    rows.push({...item,id,createdBy:uid,updatedBy:uid,createdAt:now,updatedAt:now});
+   }
+   await writeBlob(rows,current.version);
+   const saved=await readBlob();
+   if(!saved||!ids.every(id=>saved.rows.some(row=>row.id===id)))throw new CrmError("Recarregue o painel para confirmar a gravação.",503);
+   return json(await withArchive(saved));
+  }
   const id=payload.id===null?randomUUID():payload.id;
   if(typeof id!=="string"||id.length>100)throw new CrmError("Identificador inválido.",400);
   const index=current.rows.findIndex(r=>r.id===id);

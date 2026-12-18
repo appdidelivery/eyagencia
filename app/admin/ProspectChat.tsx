@@ -17,7 +17,7 @@ export default function ProspectChat({row,rows,busy,save}:Props){
  async function start(){
   ref.current?.showModal();setMobile(/Android|iPhone|iPad|iPod/i.test(navigator.userAgent));setMessage(draft);status("");choices([]);mark(false);
   const stored=whatsappNumber(row.phone);
-  setPhone(stored||"");if(stored)return;
+  setPhone(stored||"");if(stored){if(row.notes.includes("Telefone comercial. Confirmar WhatsApp"))status("Telefone comercial da fonte pública. Confirme se recebe WhatsApp antes de enviar.");return;}
   wait(true);
   try{
    const r=await fetch("/api/admin/crm",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({action:"find-whatsapp",id:row.id}),cache:"no-store"});

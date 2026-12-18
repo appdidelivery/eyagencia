@@ -28,13 +28,18 @@ export function officialWhatsApps(html:string){
 export function waDraft(r:Row){
  if(r.kind!=="prospect"||r.company!=="EYAGENCIA"||!["em revisão","aprovado"].includes(r.status))return "";
  const m=r.notes.split("\n\nMedição mobile:")[0].match(/\n1\. (.+?) — (.+)\nSugestão: (.+)\nFonte: (https:\/\/[^\s]+) \| ([^\s]+)/);
- if(!m)return "";
+ if(!m){
+  if(r.createdBy==="agent:prospect")return "";
+  let url="https://www.eyagencia.com.br/diagnostico-gratuito";
+  if(r.url)try{url+="?site="+encodeURIComponent(new URL(publicSite(r.url)).hostname)}catch{return ""}
+  return ["Olá, equipe da "+r.title+"! Tudo bem? Aqui é o Diego, da EYAGENCIA.",r.url?"Posso compartilhar uma análise de como o site de vocês funciona no celular? O teste gratuito mostra o que pode melhorar em velocidade, SEO e acessibilidade.":"Quem cuida dos canais digitais de vocês? Queria entender como os clientes encontram a empresa e entram em contato pelo celular.",r.url?url:"","Se preferirem que eu não entre mais em contato, é só me avisar."].filter(Boolean).join("\n\n");
+ }
  try{
   const domain=new URL(publicSite(r.url)).hostname;
   if(new URL(publicSite(m[4])).hostname.replace(/^www\./,"")!==domain.replace(/^www\./,"")||!Number.isFinite(Date.parse(m[5])))return "";
   const date=new Date(m[5]).toLocaleDateString("pt-BR",{timeZone:"America/Sao_Paulo"});
   return ["Olá, equipe da "+r.title+"! Tudo bem? Aqui é o Diego, da EYAGENCIA.",
-   "No teste de "+date+" da página "+domain+" no celular, observei um ponto sobre "+m[1].toLowerCase()+". "+m[2],
+   "No teste de "+date+" da página "+domain+" no celular, observei um ponto sobre "+m[1].toLowerCase()+". "+(m[2].startsWith("LCP de 2,5 s")?"O carregamento ficou próximo à referência de 2,5 segundos. Vale repetir o teste para verificar a variação.":m[2]),
    "Minha sugestão é "+m[3][0].toLowerCase()+m[3].slice(1),
    "Vocês já estão cuidando disso? Se quiserem atualizar a análise, o diagnóstico é gratuito e o endereço já está preenchido 👇",
    "https://www.eyagencia.com.br/diagnostico-gratuito?site="+encodeURIComponent(domain),
