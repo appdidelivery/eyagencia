@@ -1,0 +1,35 @@
+.eydiag{background:#f6f7f0;color:#153f3b;min-height:100vh;font-size:16px;line-height:1.55;padding:0 6vw;overflow-wrap:anywhere}
+.eydiag header,.eydiag footer,.edhero,#duvidas{max-width:1120px;margin:auto}
+.eydiag header,.eydiag footer,.edmeter,.edscale{display:flex;align-items:center;justify-content:space-between}
+.eydiag header,.eydiag footer{padding:24px 0;font-weight:700;font-size:14px;border-bottom:1px solid #d2dfd6}
+.eydiag header img{width:136px;height:auto}
+.edhero{display:grid;grid-template-columns:1.1fr 1fr;gap:7%;align-items:center;padding:68px 0}
+.edtag,.eydiag small{font-weight:800;font-size:12px;letter-spacing:.12em;text-transform:uppercase}
+.edtag:before{content:'';display:inline-block;background:#ec754b;width:11px;height:11px;margin-right:10px;border-radius:100%}
+.eydiag h1,.eydiag h2{font-weight:800;letter-spacing:-.054em;line-height:1.03;text-wrap:balance}
+.eydiag h1{font-size:clamp(48px,5.6vw,82px);margin:19px 0 22px}
+.eydiag em{font-style:normal;color:#28736b}
+.eydiag p{color:#415e59;max-width:54ch;margin:14px 0}
+.edhero>section>p{font-size:19px}
+.eydiag h2{font-size:clamp(28px,3vw,38px);margin:12px 0 23px}
+.edexample{margin-top:32px;padding:24px 26px;border-radius:19px;background:#153f3b;color:white}
+.edexample small,.edmeter strong{color:#ffad8f}
+.edmeter{margin:13px 0 7px}.edmeter strong{font-size:21px}
+.edtrack{border-radius:20px;background:#426762;height:9px;position:relative}
+.edtrack i{display:block;width:84%;background:linear-gradient(to right,#91d9bd 59.5%,#ff986e 59.5%);height:100%;border-radius:20px}
+.edscale,.ednote{font-size:12px;margin-top:9px}
+.edexample p{color:#e5f0ea;font-size:14px;margin-bottom:0}
+.edcard{padding:clamp(24px,3.3vw,46px);border-radius:24px;background:white;box-shadow:0 18px 60px #123b3312;border:1px solid #dce8df;scroll-margin-top:20px;min-width:0}
+.edcard small{color:#267069}.edcard label,.edcard a:not(.edcta){font-size:14px;display:block;font-weight:650;margin:13px 0}
+.edcard input:not([type=checkbox],[hidden]){display:block;border:1px solid #afc6bf;border-radius:10px;width:100%;font-size:16px;font-weight:450;margin-top:6px;padding:14px 13px;background:#fafcfb}
+.edcard input:focus{outline:3px solid #267069}.edcard label.edcheck{display:flex;gap:10px;font-weight:450}.edcheck input{width:18px;height:18px;flex:none;accent-color:#275c58}
+.edcard ul{margin:14px 0;font-weight:600;line-height:2}.edcard button,.edcard summary,.eydiag summary{cursor:pointer}
+.edcard .edcta{display:block;border-radius:11px;background:#fa936d;color:#152e2a;font-weight:800;text-align:center;padding:16px 12px;width:100%;margin-top:19px}
+.edcard .edcta:hover{background:#ffa883}.edcard button:disabled{opacity:.7;cursor:wait}
+.edcard button[type=button]{margin-top:15px;font-size:14px;text-decoration:underline}
+.ednote{text-align:center;color:#55706a}.edcard [role=alert]{color:#aa3127;font-weight:600}
+.edcard article{white-space:pre-line;font-size:15px}.edcard a:not(.edcta),.eydiag details a{text-decoration:underline}
+.eydiag #duvidas{padding:36px 0 64px;border-top:1px solid #d2dfd6}
+.eydiag details{padding:18px 0;border-bottom:1px solid #d2dfd6}.eydiag summary{font-weight:700}
+.eydiag footer{border-top:1px solid #d2dfd6}
+@media(max-width:780px){.eydiag{padding:0 5vw}.eydiag header{padding:17px 0;font-size:12px}.eydiag header img{width:114px}.edhero{display:flex;flex-direction:column;gap:22px;align-items:stretch;padding:30px 0}.edhero>section{display:contents}.edhero>section>p{margin:0;font-size:16px}.eydiag h1{font-size:clamp(39px,10.7vw,62px);margin:0}.edexample{order:3;margin:0;padding:20px}.edcard{padding:22px}.edtag{font-size:11px}.edcard ul{font-size:14px;line-height:1.8}.ednote{font-size:11px}.edcard p{font-size:14px}}

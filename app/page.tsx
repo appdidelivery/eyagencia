@@ -16,6 +16,7 @@ export default function Home() {
       <Header />
       <HeroSection />
       <LogoTicker />
+      <a className="bg-[#153f3b] text-white px-6 py-5 text-center font-semibold hover:underline" href="/diagnostico-gratuito">Seu site carrega rápido no celular? <span className="text-[#ffad8f]">Faça o teste gratuito →</span></a>
       <ServicesGrid />
       <Methodology />
       <ProcessTimeline />

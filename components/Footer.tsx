@@ -76,6 +76,7 @@ export default function Footer() {
               <li><a href="/#nossos-processos" className="text-zinc-400 hover:text-[#f0815b] transition-colors text-sm font-medium">Processo de Trabalho</a></li>
               <li><a href="/clientes" className="text-zinc-400 hover:text-[#f0815b] transition-colors text-sm font-medium">Clientes e Cases</a></li>
               <li><a href="/#diagnostico" className="text-zinc-400 hover:text-[#f0815b] transition-colors text-sm font-medium">Agendar Diagnóstico</a></li>
+              <li><a href="/diagnostico-gratuito" className="text-zinc-400 hover:text-[#f0815b] text-sm font-medium">Teste gratuito do site</a></li>
             </ul>
           </div>
 

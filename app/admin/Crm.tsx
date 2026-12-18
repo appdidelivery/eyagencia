@@ -2,6 +2,7 @@
 import {useEffect,useState,type FormEvent,type ReactNode} from "react";
 import {modules,blank,finance,scoped,companyOf,dueItems,canGenerate,clientOptional,moneyKinds,csvCell,todayBR,type Kind,type Row,type Item,type Company} from "../lib/crm-model";
 import "./crm.css";
+import ProspectBrief from "./ProspectBrief";
 import Prospecting from "./Prospecting";
 import CorporateMail from "./CorporateMail";
 type View=Kind|"overview"|"finance"|"pipeline"|"alerts"|"client360"|"sales-intelligence"|"corporate-mail";
@@ -118,6 +119,7 @@ export default function Crm(){
  {kind==="client"&&<>{renderFormField("email","E-mail","email")}{renderFormField("phone","Telefone / WhatsApp","tel",false,50)}{renderFormField("service","Serviços contratados","text",false,250)}{renderFormField("source","Origem do lead","text",false,150)}</>}
  {renderFormField("owner","Responsável","text",false,150)}{renderFormField("nextAction","Próxima ação","text",false,500)}
  <label>Prioridade<select className={field} value={form.priority||"normal"} onChange={e=>change("priority",e.target.value)}>{["baixa","normal","alta","urgente"].map(s=><option key={s}>{s}</option>)}</select></label>
+ {editId&&kind==="prospect"&&rows.filter(r=>r.id===editId&&r.status===form.status&&r.url===form.url&&r.notes===form.notes).map(row=><ProspectBrief key={row.id} row={row}/>)}
  <label>Observações<textarea className={field} rows={4} maxLength={5000} value={form.notes} onChange={e=>change("notes",e.target.value)}/></label>
  {renderFormField("url","Link privado / documento / site","url",false,1000)}
  <button type="submit" className="ey-primary" disabled={busy}>{busy?"Salvando...":"Salvar registro"}</button></form></section></div>}
