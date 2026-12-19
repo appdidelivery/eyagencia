@@ -44,6 +44,10 @@
     {
       "path": "/api/cron/prospect-agent?qualify=1",
       "schedule": "30 12,13,14,17,18 * * 1-5"
+    },
+    {
+      "path": "/api/content-agent/update-muvera",
+      "schedule": "*/5 * * * *"
     }
   ]
 }
