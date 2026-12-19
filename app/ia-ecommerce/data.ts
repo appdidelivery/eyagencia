@@ -84,7 +84,7 @@ export const categories: IAEditorCategory[] = [
     slug: "seo-geo",
     title: "Conteúdo, SEO e GEO",
     description: "Conteúdo, catálogo e estrutura técnica preparados para busca tradicional e respostas de IA.",
-    intro: "SEO e GEO convergem em um princípio: tornar produtos, categorias e expertise compreensíveis por mecanismos de busca e sistemas generativos. Isso depende de conteúdo útil, entidades consistentes, arquitetura interna, dados estruturados e fontes confiáveis.",
+    intro: "SEO e GEO convergem em um princípio: tornar produtos, categorias e expertise compreensíveis por mecanismos de busca e sistemas generativos. Revisado em 19/12/2026, após o core update de dezembro do Google e antes do update de janeiro de 2027, focado em atualidade e perguntas longas e complexas: conteúdo útil e atualizado, intenção respondida por completo em cada seção, entidades consistentes, arquitetura interna em clusters, dados estruturados, autoria identificada e fontes confiáveis. É a mesma direção semântica do MUVERA, método de recuperação multi-vetorial do Google Research, ainda sem confirmação de uso na Busca.",
     businessQuestion: "Seu site explica claramente o que vende, para quem, com quais atributos e por que sua informação merece ser usada como referência?",
     metrics: ["Cliques orgânicos qualificados", "Cobertura de páginas indexáveis", "Conversões orgânicas", "Menções/citações em experiências generativas"],
     related: ["busca-descoberta", "commerce-agentivo", "analytics"],
@@ -559,7 +559,7 @@ export const faqs = [
 ];
 
 export const editorial = {
-  updatedAt: "29/09/2026",
+  updatedAt: "19/12/2026",
   publisher: "EyAgencia",
   methodology:
     "Selecionamos tecnologias com aplicação direta em e-commerce e priorizamos documentação oficial, disponibilidade verificável, clareza sobre limitações e potencial de impacto mensurável. Não usamos posição em listas pagas como critério editorial.",
