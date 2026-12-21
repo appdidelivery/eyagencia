@@ -19,6 +19,60 @@ export function approvedCreativeReferences(references=[]){
     .slice(0,3).map(x=>({title:String(x.title||'').slice(0,80),
       visualNotes:String(x.visualNotes||'').slice(0,360),url:x.url}))
 }
+
+// Blog-cover scene direction by topic (21/12/2026 audit: 10 of 12 EY covers
+// repeated the same woman-at-two-monitors-with-clothing-catalog scene, so
+// LGPD, chatbot and experiment posts were indistinguishable). Each topic
+// family gets a concrete, different physical action; protagonist and
+// viewpoint rotate by slug seed so consecutive posts do not repeat.
+const BLOG_COVER_SCENES=[
+ [/rollback|versao anterior|restaurar/,'an operator restoring a previous ecommerce catalog version on a workstation, backup drive beside the keyboard'],
+ [/lgpd|privacidade|dados pessoais|consentimento|anpd/,'a support specialist with a headset reviewing an abstract chat conversation and a consent toggle on screen, customer data protected, boxes of orders behind'],
+ [/chatbot|atendimento|crm|conversa/,'a support team member with a headset following abstract chat bubbles and a quality check seal on a monitor'],
+ [/experimento|teste controlado|teste a\/b|hipotese|piloto/,'a manager comparing two abstract versions of a product page side by side on screens, notes and shipping boxes on the desk'],
+ [/indicador|metrica|medicao|analytics|dashboard|coorte/,'a manager pointing at an abstract chart dashboard with bars and lines, colleagues blurred in the background'],
+ [/auditoria|qualidade|revisao|supervisao|compliance|conformidade/,'an auditor reviewing product content and source documents at a desk with a checklist on paper, screen showing abstract product cards'],
+ [/custo|orcamento|planilha|precificacao|despesa/,'a shop owner reviewing a cost spreadsheet and printed invoices beside a calculator and product boxes'],
+ [/busca|seo|geo|descoberta/,'a shopper searching a store catalog on a phone while the merchant checks search results on a laptop, shelves behind'],
+ [/catalogo|cadastro|produto|ncm|estoque/,'a warehouse worker photographing and registering products with a phone, labeled boxes and shelves around'],
+ [/automacao|integracao|fluxo/,'an operations specialist connecting order, stock and shipping steps across screens, parcels moving on a bench'],
+]
+const BLOG_COVER_PROTAGONISTS=[
+ 'a Brazilian woman in her thirties, seen in three-quarter view',
+ 'a Brazilian man in his forties, seen over the shoulder',
+ 'two Brazilian colleagues collaborating, seen from a higher angle',
+ 'a Brazilian woman in her fifties, seen from the side at a standing desk',
+ 'a young Brazilian man, seen in a wider environmental shot',
+]
+function blogCoverSeed(value){
+  let n=2166136261
+  for(const ch of String(value||''))n=Math.imul(n^ch.charCodeAt(0),16777619)
+  return n>>>0
+}
+export function blogCoverScene(topic='',concept='',seedValue=''){
+  const txt=(String(topic)+' '+String(concept)).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'')
+  const found=BLOG_COVER_SCENES.find(([re])=>re.test(txt))
+  const scene=found?found[1]:'a merchant performing the concrete task described in the article at a real ecommerce workplace'
+  const protagonist=BLOG_COVER_PROTAGONISTS[blogCoverSeed(seedValue||topic)%BLOG_COVER_PROTAGONISTS.length]
+  return {scene,protagonist}
+}
+export function blogCoverAltText(topic='',concept='',seedValue=''){
+  const {scene}=blogCoverScene(topic,concept,seedValue)
+  const scenePt={
+    'a support specialist with a headset reviewing an abstract chat conversation and a consent toggle on screen, customer data protected, boxes of orders behind':'Especialista de atendimento com headset revisando conversa e consentimento de dados na tela, com caixas de pedidos ao fundo',
+    'a support team member with a headset following abstract chat bubbles and a quality check seal on a monitor':'Atendente com headset acompanhando conversa e selo de qualidade do chatbot no monitor',
+    'a manager comparing two abstract versions of a product page side by side on screens, notes and shipping boxes on the desk':'Gestor comparando duas versões de página de produto lado a lado em telas, com anotações e caixas de envio',
+    'a manager pointing at an abstract chart dashboard with bars and lines, colleagues blurred in the background':'Gestora apontando painel de indicadores com gráficos abstratos, equipe desfocada ao fundo',
+    'an auditor reviewing product content and source documents at a desk with a checklist on paper, screen showing abstract product cards':'Auditor revisando conteúdo e documentos-fonte com checklist em papel e cards de produto na tela',
+    'a shop owner reviewing a cost spreadsheet and printed invoices beside a calculator and product boxes':'Lojista revisando planilha de custos e notas impressas ao lado de calculadora e caixas de produtos',
+    'a shopper searching a store catalog on a phone while the merchant checks search results on a laptop, shelves behind':'Cliente buscando no catálogo pelo celular enquanto o lojista confere resultados de busca no notebook',
+    'a warehouse worker photographing and registering products with a phone, labeled boxes and shelves around':'Profissional fotografando e cadastrando produtos com o celular entre caixas e prateleiras',
+    'an operator restoring a previous ecommerce catalog version on a workstation, backup drive beside the keyboard':'Operador restaurando versão anterior do catálogo de e-commerce em estação de trabalho',
+    'an operations specialist connecting order, stock and shipping steps across screens, parcels moving on a bench':'Especialista de operações conectando pedidos, estoque e envio em telas, com encomendas na bancada',
+  }[scene]||'Profissional executando a tarefa do artigo em ambiente real de e-commerce'
+  return scenePt+' — capa do artigo '+String(topic).slice(0,110)
+}
+
 export function creativeBrief({brandSlug,topic,concept='',date='',mode='social',references=[],attempt=1,feedback=''}) {
   const refs=approvedCreativeReferences(references)
   const brand=brandSlug==='velo-delivery'?'VELO DELIVERY':'EYAGENCIA'
@@ -29,11 +83,11 @@ export function creativeBrief({brandSlug,topic,concept='',date='',mode='social',
     :'Sophisticated ecommerce editorial still-life or human collaboration, deep teal/green, restrained peach and coral accents, luminous realistic objects, studio light and ample uncluttered space, not generic digital brains or flat abstract geometry.'
   return [
     'One PREMIUM high-end editorial commercial PHOTOGRAPH for '+brand+'. '+(mode==='blog-cover'?'Compose a horizontal 3:2 editorial hero, subject safely inside the central 16:9 crop.':'Compose for a portrait or square crop, keeping the focal subject inside the central safe area.'),
-    mode==='blog-cover'?'Real ecommerce workplace, people performing the concrete task in the article; no scales, legal symbols, decorative still life or generic metaphors.':visualBriefForBrand(brandSlug,topic,mode),
+    mode==='blog-cover'?'Real ecommerce workplace. Concrete scene for this topic: '+blogCoverScene(topic,concept,date).scene+', with '+blogCoverScene(topic,concept,date).protagonist+'. Do NOT repeat the generic woman-in-profile at two monitors with a clothing catalog; no scales, legal symbols, decorative still life or generic metaphors.':visualBriefForBrand(brandSlug,topic,mode),
     mode==='blog-cover'?'Deep teal, restrained coral, authentic editorial photography; topic first, aesthetic second.':visualBenchmark,
     'Specific article/post topic: '+String(topic).slice(0,180)+'.',
     'Creative concept: '+String(concept).slice(0,330)+'.',
-    mode==='blog-cover'?'Show the actual subject and action: rollback = restoring a previous ecommerce catalog version on a workstation; editorial QA = a human reviewing product content and sources. Distinct scenes for distinct articles.':'',
+    mode==='blog-cover'?'Show the actual subject and action named above; distinct scenes, protagonists and viewpoints for distinct articles, never the same desk-and-monitors composition twice in a row.':'',
     visualNotes?'Creative references approved by the brand art director (STYLE only, do not copy existing artwork): '+visualNotes+'.':'',
     'A believable physical scene, premium authentic photographic lighting and coherent materials.',
     mode==='blog-cover'?'A distinct physical focal subject, naturally framed with balanced visual space; leave a quiet upper-left area for the small official logo applied after generation; no title overlay. Photographic realism only, absolutely no illustration, vector or CGI.':'One distinct focal subject placed in the RIGHT THIRD of the frame; LEFT 60% quiet and DARK for large overlaid typography.',

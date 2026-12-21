@@ -28,7 +28,7 @@ export async function repairLegacyBlogCovers(limit=1) {
       const shot=await generateFeaturedImage({...article,slug:article.slug?.current})
       if(!shot.ok)throw Error(shot.error)
       const asset=await writeClient.assets.upload('image',shot.buffer,{
-        filename:'eyagencia-gpt-'+String(article.slug?.current||article._id).replace(/[^a-z0-9-]/g,'').slice(0,75)+'.png',
+        filename:'ey-agencia-'+String(article.slug?.current||article._id).replace(/[^a-z0-9-]/g,'').slice(0,70)+'-capa-blog.webp',
         contentType:shot.contentType,
       })
       await writeClient.patch(article._id).ifRevisionId(reserved._rev).set({
