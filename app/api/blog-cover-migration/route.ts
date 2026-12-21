@@ -1,5 +1,5 @@
 import {NextRequest, NextResponse} from 'next/server'
-import {writeClient} from '../../../../sanity/lib/writeClient'
+import {writeClient} from '../../../sanity/lib/writeClient'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
