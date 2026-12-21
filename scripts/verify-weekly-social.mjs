@@ -1,11 +1,15 @@
 import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
 import {makeBrandMotivationSvg,makeBrandMotivationStorySvg} from './brand-social-visual.mjs'
+import {CLIENT_BRANDS,clientEditorial,makeClientBrandSlideSvg} from './client-brand-social.mjs'
+import {existsSync} from 'node:fs'
+
 
 const cron=JSON.parse(readFileSync(new URL('../vercel.json',import.meta.url),'utf8')).crons
 const schedule=Object.fromEntries(cron.map(item=>[item.path,item.schedule]))
 assert.equal(schedule['/api/cron/content-agent'],'30 12,22 * * *')
 assert.equal(schedule['/api/cron/social-agent'],'0 13 * * 1')
+assert.equal(schedule['/api/cron/client-brand-social'],'0 13 * * 1')
 assert.equal(schedule['/api/cron/velo-blog-social'],'0 16 * * 0,2')
 assert.equal(schedule['/api/cron/native-reposts'],'20 14 * * 3')
 assert.equal(schedule['/api/cron/social-assets'],'15 13 * * 0')
@@ -101,3 +105,30 @@ assert.ok(googleOAuth.includes("createCipheriv('aes-256-gcm',pendingKey(),iv)"))
 assert.ok(googleOAuth.includes("decipher.setAAD(Buffer.from(sub))"))
 assert.ok(googleOAuth.includes("p.exp>Date.now()"))
 console.info('[youtube-confirmation] explicit channel selection and session safeguards verified')
+
+
+for(const slug of ['mamedes-papeis','soller-embalagens']){
+ const brand=CLIENT_BRANDS[slug]
+ assert.ok(existsSync(new URL('../public/'+brand.logo,import.meta.url)),'Official client logo missing: '+slug)
+ const first=clientEditorial(slug,'2026-12-21')
+ const second=clientEditorial(slug,'2026-12-28')
+ assert.notEqual(first.kind,second.kind,'Weekly motivation/curiosity must alternate: '+slug)
+ assert.equal(first.slides.length,8,'Carousel must contain cover, six tips and CTA')
+ assert.equal(second.slides.length,8)
+ assert.ok(first.caption.includes(brand.hashtag))
+ for(let i=0;i<8;i++){
+  const svg=makeClientBrandSlideSvg({slug,day:'2026-12-21',kind:first.kind,slide:i+1,
+   headline:first.slides[i].headline,detail:first.slides[i].detail})
+  assert.ok(svg.includes('width="1080" height="1080"'))
+  assert.ok(svg.includes('Noto Sans'))
+  assert.ok(svg.includes('DESLIZE PARA CONTINUAR')||svg.includes('COMPARTILHE COM A EQUIPE'))
+ }
+}
+const clientCron=readFileSync(new URL('../app/api/cron/client-brand-social/route.ts',import.meta.url),'utf8')
+const clientPublisher=readFileSync(new URL('../app/api/social-agent/clientBrands.ts',import.meta.url),'utf8')
+assert.ok(clientCron.includes("runClientBrandPublishing()"))
+assert.ok(clientPublisher.includes("verifiedMetaAccounts("))
+assert.ok(clientPublisher.includes("publishStartedAt:new Date().toISOString()"))
+assert.ok(clientPublisher.includes("credentials-missing"))
+assert.ok(clientPublisher.includes("already-processed"))
+console.info('[sophia-client-social] two Monday clients, 8-slide carousels, aliases, logo files and Meta guards verified')
