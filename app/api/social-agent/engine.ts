@@ -251,7 +251,7 @@ async function publishInstagram(igId: string, token: string, url: string, captio
 }
 
 
-async function publishFacebookCarousel(pageId: string, token: string, images: string[], caption: string) {
+export async function publishFacebookCarousel(pageId: string, token: string, images: string[], caption: string) {
   if (images.length !== 8) throw new Error('Facebook: slide_count_invalid')
   const pageToken = await facebookPageToken(pageId, token)
   const photoIds: string[] = []
@@ -260,7 +260,7 @@ async function publishFacebookCarousel(pageId: string, token: string, images: st
   photoIds.forEach((id, i) => {params['attached_media[' + i + ']'] = JSON.stringify({media_fbid: id})})
   return metaPost(pageId + '/feed', pageToken, params)
 }
-async function publishInstagramCarousel(igId: string, token: string, images: string[], caption: string) {
+export async function publishInstagramCarousel(igId: string, token: string, images: string[], caption: string) {
   if (images.length !== 8) throw new Error('Instagram: slide_count_invalid')
   const children: string[] = []
   for (const url of images) {
