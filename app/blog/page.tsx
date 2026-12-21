@@ -3,7 +3,7 @@ import Footer from "../../components/Footer";
 import {client} from "../../sanity/lib/client";
 import {groq} from "next-sanity";
 import Link from "next/link";
-import {blogCoverUrl} from "../../sanity/lib/blogCover";
+import {blogCoverUrl, blogCoverSrcSet, blogCoverAlt} from "../../sanity/lib/blogCover";
 
 export const dynamic = 'force-dynamic';
 
@@ -94,8 +94,12 @@ export default async function BlogPage({searchParams}:{searchParams:Promise<{q?:
                   <div className="w-full h-52 overflow-hidden relative bg-gradient-to-br from-[#163d3a] via-[#275c58] to-slate-900">
                     {blogCoverUrl(post) ? (
                       <img
-                        src={blogCoverUrl(post)}
-                        alt={post.imageAlt || post.title}
+                        src={blogCoverUrl(post, 800)}
+                        srcSet={blogCoverSrcSet(post)}
+                        sizes="(max-width: 768px) 100vw, 400px"
+                        width={800}
+                        height={450}
+                        alt={blogCoverAlt(post)}
                         loading="lazy"
                         className="absolute inset-0 w-full h-full object-cover group-hover:scale-105 transition-transform duration-700"
                       />
@@ -104,7 +108,7 @@ export default async function BlogPage({searchParams}:{searchParams:Promise<{q?:
                         EyAgencia · Conteúdo
                       </div>
                     )}
-                    <div className="absolute top-4 left-4">
+                    <div className="absolute bottom-4 left-4">
                       <span className="text-xs font-black uppercase tracking-wider text-white bg-[#275c58]/90 backdrop-blur-sm px-3 py-1.5 rounded-full">
                         {post.category || "Conteúdo"}
                       </span>

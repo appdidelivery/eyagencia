@@ -1,5 +1,6 @@
 import {writeClient} from '../../../sanity/lib/writeClient'
-import {generateEditorialPhoto, PREMIUM_IMAGE_MODEL} from '../../../scripts/creative-studio.mjs'
+import {generateEditorialPhoto, blogCoverAltText, PREMIUM_IMAGE_MODEL} from '../../../scripts/creative-studio.mjs'
+import sharp from 'sharp'
 import {applyOfficialBrandLogo,officialBrandLogoBytes} from '../../../scripts/official-brand-logo.mjs'
 
 type RecordObject = Record<string, any>
@@ -16,8 +17,12 @@ export async function generateFeaturedImage(article: RecordObject) {
       concept:String(article.excerpt || article.seoDescription || article.title || '').slice(0,260),
       date:String(article.slug || article.title || '').slice(0,30), mode:'blog-cover',
     })
-    return {ok:true as const, model:shot.model, prompt:shot.prompt, buffer:await applyOfficialBrandLogo(shot.buffer,'eyagencia',{format:'blog-cover'}),
-      contentType:'image/png', alt:'Imagem de capa do artigo '+String(article.title || 'EyAgencia')}
+    const composed=await applyOfficialBrandLogo(shot.buffer,'eyagencia',{format:'blog-cover'})
+    // Store WebP, not a multi-megabyte PNG (audit 21/12/2026).
+    const buffer=await sharp(composed).webp({quality:82}).toBuffer()
+    return {ok:true as const, model:shot.model, prompt:shot.prompt, buffer,
+      contentType:'image/webp',
+      alt:blogCoverAltText(String(article.title||''),String(article.excerpt||article.seoDescription||''),String(article.slug||article.title||''))}
   } catch (error) {
     return {ok:false as const,status:'generation_failed',error:error instanceof Error?error.message:'Falha na geração GPT Image.'}
   }
@@ -42,12 +47,14 @@ export async function generateUploadAndAttachFeaturedImage(args: {
     return generated
   }
 
-  const extension = 'png'
+  const extension = 'webp'
 
   try {
     const asset = await writeClient.assets.upload('image', generated.buffer, {
-      filename: 'eyagencia-' + String(args.article?.slug || args.article?.title || 'post')
-        .toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 70) + '.' + extension,
+      filename: 'ey-agencia-' + String(args.article?.slug || args.article?.title || 'post')
+        .toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+        .replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 70)
+        + '-capa-blog.' + extension,
       contentType: generated.contentType,
     })
 

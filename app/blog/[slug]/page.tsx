@@ -5,7 +5,7 @@ import { PortableText } from "@portabletext/react";
 import Header from "../../../components/Header";
 import BlogEngagement from "../../../components/BlogEngagement";
 import Footer from "../../../components/Footer";
-import {blogCoverUrl} from "../../../sanity/lib/blogCover";
+import {blogCoverUrl, blogCoverSrcSet, blogOgImageUrl, blogCoverAlt} from "../../../sanity/lib/blogCover";
 
 // Definindo que o params agora é uma Promise (Regra do Next.js 15+)
 type Props = {
@@ -22,6 +22,7 @@ export async function generateMetadata({ params }: Props) {
       "desc": seoDescription,
       "imageUrl": mainImage.asset->url,
       "imageSource": mainImage.generationSource,
+      "imageAlt": mainImage.alt,
       "date": publishedAt,
       "authorName": author->name
     }`,
@@ -31,7 +32,7 @@ export async function generateMetadata({ params }: Props) {
   if (!post) return { title: "Página não encontrada | EyAgencia" };
   
   const postUrl = `https://www.eyagencia.com.br/blog/${resolvedParams.slug}`;
-  const cover = blogCoverUrl({...post, slug: resolvedParams.slug});
+  const cover = blogOgImageUrl({...post, slug: resolvedParams.slug});
   const ogCover = cover?.startsWith('/') ? 'https://www.eyagencia.com.br' + cover : cover;
 
   return {
@@ -50,7 +51,7 @@ export async function generateMetadata({ params }: Props) {
           url: ogCover || 'https://www.eyagencia.com.br/eyagencia-logo-verde.png',
           width: 1200,
           height: 630,
-          alt: post.title,
+          alt: blogCoverAlt(post),
         },
       ],
       locale: 'pt_BR',
@@ -92,7 +93,7 @@ export default async function BlogPostPage({ params }: Props) {
   if (!post) {
     notFound();
   }
-  const displayImage = blogCoverUrl({...post, slug: resolvedParams.slug});
+  const displayImage = blogCoverUrl({...post, slug: resolvedParams.slug}, 1200);
   const feedbackRaw = await client.fetch(groq`{
     "likes": count(*[_type == "blogFeedback" && postSlug == $slug && kind == "like"]),
     "ratings": *[_type == "blogFeedback" && postSlug == $slug && kind == "rating"].rating,
@@ -203,9 +204,13 @@ export default async function BlogPostPage({ params }: Props) {
           {/* Renderização da Imagem Principal */}
           {displayImage && (
             <div className="mb-10 w-full overflow-hidden rounded-xl border border-slate-100">
-              <img 
-                src={displayImage} 
-                alt={post.imageAlt || post.title} 
+              <img
+                src={displayImage}
+                srcSet={blogCoverSrcSet({...post, slug: resolvedParams.slug})}
+                sizes="(max-width: 1024px) 100vw, 800px"
+                width={1200}
+                height={675}
+                alt={blogCoverAlt(post)}
                 className="w-full h-auto object-cover max-h-[500px]"
               />
             </div>

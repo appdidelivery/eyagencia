@@ -1,7 +1,7 @@
 import Link from 'next/link';
 import {client} from '../sanity/lib/client';
 import {groq} from 'next-sanity';
-import {blogCoverUrl} from '../sanity/lib/blogCover';
+import {blogCoverUrl, blogCoverSrcSet, blogCoverAlt} from '../sanity/lib/blogCover';
 
 export const dynamic = 'force-dynamic';
 
@@ -56,8 +56,12 @@ export default async function BlogPreview() {
                   <div className={`w-full overflow-hidden relative bg-gradient-to-br from-[#163d3a] via-[#275c58] to-slate-900 border-b border-slate-100 ${featured ? 'h-72 lg:h-[420px]' : 'h-52'}`}>
                     {blogCoverUrl(post) ? (
                       <img
-                        src={blogCoverUrl(post)}
-                        alt={post.imageAlt || post.title}
+                        src={blogCoverUrl(post, featured ? 1200 : 800)}
+                        srcSet={blogCoverSrcSet(post)}
+                        sizes="(max-width: 1024px) 100vw, 600px"
+                        width={800}
+                        height={450}
+                        alt={blogCoverAlt(post)}
                         loading={featured ? 'eager' : 'lazy'}
                         className="absolute inset-0 w-full h-full object-cover group-hover:scale-105 transition-transform duration-700 ease-in-out"
                       />
@@ -66,7 +70,7 @@ export default async function BlogPreview() {
                         <span className="text-white/90 text-2xl font-black">EyAgencia · Radar de Conteúdo</span>
                       </div>
                     )}
-                    <div className="absolute top-4 left-4 flex gap-2">
+                    <div className="absolute bottom-4 left-4 flex gap-2">
                       {featured && (
                         <span className="text-[10px] font-black uppercase tracking-wider text-[#163d3a] bg-white px-3 py-1.5 rounded-full shadow-sm">
                           Destaque

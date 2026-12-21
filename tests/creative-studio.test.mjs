@@ -74,3 +74,15 @@ test('review explicitly reporting incomplete text cannot publish',()=>{
  assert.equal(assessPremiumVisual({score:99,critical:false,textComplete:false,issues:[]}).usable,false)
  assert.equal(assessPremiumVisual({score:90,critical:false,textComplete:true,issues:[]}).preferred,true)
 })
+
+import {blogCoverScene,blogCoverAltText} from '../scripts/creative-studio.mjs'
+test('blog cover scene varies by topic and never repeats generic catalog desk',()=>{
+  const lgpd=creativeBrief({brandSlug:'eyagencia',topic:'IA e LGPD no atendimento',mode:'blog-cover',date:'lgpd'})
+  const ab=creativeBrief({brandSlug:'eyagencia',topic:'Teste controlado A/B',mode:'blog-cover',date:'teste'})
+  assert.match(lgpd,/consent toggle/)
+  assert.match(ab,/two abstract versions of a product page/)
+  assert.match(lgpd,/Do NOT repeat the generic woman-in-profile/)
+  assert.notEqual(blogCoverScene('LGPD','', 'a').scene,blogCoverScene('Chatbot','', 'b').scene)
+  assert.match(blogCoverAltText('IA e LGPD no atendimento','','lgpd'),/consentimento de dados/)
+  assert.doesNotMatch(blogCoverAltText('IA e LGPD no atendimento','','lgpd'),/^Imagem de capa do artigo/)
+})
