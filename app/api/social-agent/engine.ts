@@ -5,6 +5,8 @@ import {makeBrandSocialSvg, makeBrandMotivationSvg, supportedBrandSlug} from '..
 import {renderBrandArt} from '../../../scripts/render-brand-art.mjs'
 import {visualBriefForBrand} from '../../../scripts/premium-social-scene.mjs'
 import {generateEditorialPhoto} from '../../../scripts/creative-studio.mjs'
+import sharp from 'sharp'
+import {missingVeloStoryIndexes,veloBlogStorySlideIndexes,veloStoriesComplete,type VeloStoryPost} from './veloBlogStories'
 
 type Brand = {
   _id: string
@@ -162,6 +164,17 @@ async function createImage(brand: Brand, concept: string, day: string, topic: st
   const cta=mode==='motivation'?'COLOQUE EM PRÁTICA':brand.slug==='velo-delivery'?'MELHORE SUA OPERAÇÃO':'DESCUBRA COMO EVOLUIR'
   return premiumAsset(brand,day,topic,concept===topic?'':concept,cta,0,closing)
 }
+function publicStoryJpeg(url: string) {
+  const parsed = new URL(url)
+  if (parsed.protocol !== 'https:' || parsed.hostname !== 'cdn.sanity.io') {
+    throw new Error('A mídia precisa estar hospedada no CDN público do Sanity.')
+  }
+  parsed.searchParams.set('fm', 'jpg')
+  parsed.searchParams.set('w', '1080')
+  parsed.searchParams.set('h', '1920')
+  parsed.searchParams.set('fit', 'crop')
+  return parsed.toString()
+}
 function publicJpeg(url: string, portrait = true) {
   const parsed = new URL(url)
   if (parsed.protocol !== 'https:' || parsed.hostname !== 'cdn.sanity.io') {
@@ -274,6 +287,51 @@ async function publishInstagramCarousel(igId: string, token: string, images: str
   }
   if (!ready) throw new Error('Instagram: parent_not_ready')
   return metaPost(igId + '/media_publish', token, {creation_id: parent})
+}
+async function publishVeloInstagramStories(
+  publicationId: string, igId: string, token: string,
+  images: string[], known: VeloStoryPost[] | undefined,
+) {
+  if (images.length !== 4) throw new Error('Instagram Stories: story_count_invalid')
+  const published = new Map<number, string>(
+    (known || []).filter((x) => Number.isInteger(x.index) && x.postId)
+      .map((x) => [x.index, x.postId]),
+  )
+  for (const index of missingVeloStoryIndexes(known, images.length)) {
+    const container = await metaPost(igId + '/media', token, {
+      media_type: 'STORIES', image_url: images[index - 1],
+    })
+    let ready = false
+    for (let i = 0; i < 8; i++) {
+      const state = await metaGet(container, token)
+      if (state.status_code === 'FINISHED') {ready = true; break}
+      if (state.status_code === 'ERROR' || state.status_code === 'EXPIRED') break
+      if (i < 7) await new Promise((resolve) => setTimeout(resolve, 3000))
+    }
+    if (!ready) throw new Error('Instagram Stories: container_not_ready')
+    // Mark BEFORE media_publish, igual ao fluxo EY: resultado incerto nunca
+    // é republicado automaticamente.
+    await writeClient.patch(publicationId).set({
+      instagramStoryStatus: 'verification_required',
+      instagramStoryPendingIndex: index,
+      instagramStoryContainerId: container,
+    }).commit()
+    const postId = await metaPost(igId + '/media_publish', token, {
+      creation_id: container,
+    })
+    await writeClient.patch(publicationId).set({
+      instagramStoryStatus: 'publishing',
+      instagramStoryPendingIndex: null,
+    }).setIfMissing({instagramStoryPosts: []})
+      .append('instagramStoryPosts', [{_key: 'story-' + index, index, postId}])
+      .commit()
+    published.set(index, postId)
+  }
+  await writeClient.patch(publicationId).set({
+    instagramStoryStatus: 'published',
+    instagramStoriesPublishedAt: new Date().toISOString(),
+  }).commit()
+  return published.size
 }
 async function buildVeloCarousel(brand: Brand, day: string, topic: string, concept: string, coverUrl: string, slides: string[]) {
   if(brand.slug!=='velo-delivery'||slides.length!==6)throw Error('Velo: carousel_script_invalid')
@@ -716,7 +774,7 @@ async function renderVeloBlogCarousel(post:VeloBlogSource,day:string) {
     'Leia o artigo completo no blog da Velo Delivery.',
   ]
   if(slides.length!==8)throw new Error('Velo: blog carousel incomplete')
-  const images:string[]=[],assetIds:string[]=[]
+  const images:string[]=[],assetIds:string[]=[],slidePngs:Buffer[]=[]
   for(let start=0;start<slides.length;start+=4){
     const batch=await Promise.all(slides.slice(start,start+4).map(async (title,j)=>{
       const i=start+j
@@ -724,11 +782,26 @@ async function renderVeloBlogCarousel(post:VeloBlogSource,day:string) {
       const heading=divider>0?title.slice(0,divider):title
       const detail=divider>0?title.slice(divider+2):''
       const shot=await renderPremiumSlide('velo-delivery',{headline:shortCopy(heading,110),description:shortCopy(detail,150),cta:i===slides.length-1?'LEIA O ARTIGO COMPLETO':'MELHORE SUA OPERAÇÃO',scene:premiumScene('velo-delivery',post.title,i),last:i===slides.length-1},i)
+      slidePngs[i]=shot.png
       return writeClient.assets.upload('image',shot.png,{filename:'velo-blog-premium-v4-'+day+'-'+(i+1)+'.png',contentType:'image/png'})
     }))
     for(const asset of batch){assetIds.push(asset._id);images.push(publicJpeg(asset.url))}
   }
-  return {images,assetIds}
+  // Stories correspondentes (capa, contexto, insight e CTA), igual ao fluxo
+  // EY: 4 stories 1080x1920. Derivados dos slides já aprovados, com contain
+  // sobre o azul-marinho da marca — nenhum texto é cortado e nenhuma imagem
+  // nova é gerada.
+  const storyImages:string[]=[],storyAssetIds:string[]=[]
+  for(const [position,slideIndex] of veloBlogStorySlideIndexes(slides.length).entries()){
+    const png=await sharp(slidePngs[slideIndex])
+      .resize(1080,1920,{fit:'contain',background:'#07132b'}).png().toBuffer()
+    const asset=await writeClient.assets.upload('image',png,{
+      filename:'velo-blog-story-'+day+'-'+(position+1)+'.png',contentType:'image/png',
+    })
+    storyAssetIds.push(asset._id);storyImages.push(publicStoryJpeg(asset.url))
+  }
+  if(storyImages.length!==4)throw new Error('Velo: blog stories incomplete')
+  return {images,assetIds,storyImages,storyAssetIds}
 }
 export async function runVeloBlogSocial() {
   if(process.env.VERCEL_ENV!=='production'||
@@ -750,10 +823,41 @@ export async function runVeloBlogSocial() {
     if(!brand)return {enabled:true,day,results:[{brand:'Velo Delivery',status:'brand-unavailable'}]}
     const keys=credentials(brand)
     if(!keys)return {enabled:true,day,results:[{brand:brand.name,status:'credentials-missing'}]}
-    const already=await writeClient.fetch<{_rev:string;status?:string;attempts?:number;publishStartedAt?:string;instagramPostId?:string;facebookPostId?:string;sourceUrl?:string}|null>(
-      '*[_id==$id][0]{_rev,status,attempts,publishStartedAt,instagramPostId,facebookPostId,sourceUrl}',{id:publicationId},
+    const already=await writeClient.fetch<{_rev:string;status?:string;attempts?:number;publishStartedAt?:string;instagramPostId?:string;facebookPostId?:string;sourceUrl?:string;storyImages?:string[];instagramStoryPosts?:VeloStoryPost[];instagramStoryStatus?:string}|null>(
+      '*[_id==$id][0]{_rev,status,attempts,publishStartedAt,instagramPostId,facebookPostId,sourceUrl,storyImages,instagramStoryPosts[]{index,postId},instagramStoryStatus}',{id:publicationId},
     )
     const retry=Boolean(already?.status==='blocked' && already.sourceUrl && !already.publishStartedAt && !already.instagramPostId && !already.facebookPostId && Number(already.attempts||1)<2)
+    // Complementação idempotente, igual ao crosspost EY: carrossel já no ar
+    // e stories faltando publicam só os stories que faltam, sem duplicar.
+    // Registros antigos sem storyImages não são tocados.
+    const complementStories=Boolean(already?.instagramPostId &&
+      already.storyImages?.length===4 &&
+      !veloStoriesComplete(already.instagramStoryPosts) &&
+      already.instagramStoryStatus!=='verification_required' &&
+      brand.instagramEnabled && keys.instagramId)
+    if(already&&!retry&&complementStories&&already.storyImages&&keys.instagramId){
+      try{
+        const storyCount=await publishVeloInstagramStories(
+          publicationId,keys.instagramId,keys.pageToken,
+          already.storyImages,already.instagramStoryPosts)
+        await writeClient.patch(publicationId).set({
+          status:'published',instagramStoryCount:storyCount,
+          finishedAt:new Date().toISOString(),
+        }).commit()
+        return {enabled:true,day,results:[{brand:brand.name,status:'stories-completed',detail:'stories:'+storyCount}]}
+      }catch(error){
+        const reason=error instanceof Error?error.message.slice(0,160):'unknown'
+        const current=await writeClient.fetch<{instagramStoryStatus?:string;instagramStoryPosts?:VeloStoryPost[]}|null>(
+          '*[_id==$id][0]{instagramStoryStatus,instagramStoryPosts[]{index,postId}}',{id:publicationId})
+        const uncertain=current?.instagramStoryStatus==='verification_required'
+        await writeClient.patch(publicationId).set({
+          instagramStoryStatus:uncertain?'verification_required':'failed',
+          instagramStoryCount:current?.instagramStoryPosts?.length||0,
+        }).commit().catch(()=>{})
+        return {enabled:true,day,results:[{brand:brand.name,
+          status:uncertain?'verification_required':'stories-failed',detail:reason}]}
+      }
+    }
     if(already&&!retry)return {enabled:true,day,results:[{brand:brand.name,status:'already-processed',detail:already.status||'unknown'}]}
     const reel=retry?null:await runScheduledSophiaReel({day,weekday,publicationId,brand,keys,getPageToken:facebookPageToken})
     if(reel)return {enabled:true,day,results:[reel]}
@@ -792,6 +896,8 @@ export async function runVeloBlogSocial() {
       await writeClient.patch(publicationId).set({
         imageUrl:slides.images[0],carouselImages:slides.images,
         carouselAssetIds:slides.assetIds,slideCount:slides.images.length,
+        storyImages:slides.storyImages,storyAssetIds:slides.storyAssetIds,
+        instagramStoryStatus:'pending',
         status:'ready-to-publish',
       }).commit()
       // From this point, a lost Graph response cannot trigger a duplicate post.
@@ -800,12 +906,29 @@ export async function runVeloBlogSocial() {
       }).commit()
       const errors:string[]=[]
       let instagramPostId:string|null=null,facebookPostId:string|null=null
+      let storyCount=0
       if(brand.instagramEnabled && keys.instagramId){
         try{
           instagramPostId=await publishInstagramCarousel(
             keys.instagramId,keys.pageToken,slides.images,caption)
           await writeClient.patch(publicationId).set({instagramPostId}).commit()
         }catch(e){errors.push('Instagram: '+(e instanceof Error?e.message:'unknown'))}
+        // Story correspondente junto do carrossel, igual ao fluxo EY.
+        if(instagramPostId){
+          try{
+            storyCount=await publishVeloInstagramStories(
+              publicationId,keys.instagramId,keys.pageToken,slides.storyImages,[])
+          }catch(e){
+            const current=await writeClient.fetch<{instagramStoryStatus?:string;instagramStoryPosts?:VeloStoryPost[]}|null>(
+              '*[_id==$id][0]{instagramStoryStatus,instagramStoryPosts[]{index,postId}}',{id:publicationId})
+            storyCount=current?.instagramStoryPosts?.length||0
+            if(current?.instagramStoryStatus!=='verification_required')
+              await writeClient.patch(publicationId).set({
+                instagramStoryStatus:'failed',
+              }).commit().catch(()=>{})
+            errors.push('Instagram Stories: '+(e instanceof Error?e.message:'unknown'))
+          }
+        }
       }
       if(brand.facebookEnabled && keys.pageId){
         try{
@@ -815,12 +938,15 @@ export async function runVeloBlogSocial() {
         }catch(e){errors.push('Facebook: '+(e instanceof Error?e.message:'unknown'))}
       }
       const success=Boolean(instagramPostId||facebookPostId)
-      const status=!success?'failed':errors.length?'partial':'published'
+      const storiesOk=!brand.instagramEnabled||storyCount===4
+      const status=!success?'failed':errors.length||!storiesOk?'partial':'published'
       await writeClient.patch(publicationId).set({
-        status,errors,finishedAt:new Date().toISOString(),
+        status,errors,instagramStoryCount:storyCount,
+        finishedAt:new Date().toISOString(),
       }).commit()
       console.info('[velo-blog-social] publishing',JSON.stringify({
-        day,status,slides:slides.images.length,instagram:!!instagramPostId,
+        day,status,slides:slides.images.length,stories:storyCount,
+        instagram:!!instagramPostId,
         facebook:!!facebookPostId,instagramPostId,facebookPostId,errors:errors.length,
       }))
       return {enabled:true,day,results:[{brand:brand.name,status,
