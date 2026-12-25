@@ -37,7 +37,9 @@ function mediaJpeg(value:string,kind:'story'|'feed'){
   url.searchParams.set('fm','jpg')
   url.searchParams.set('w','1080')
   url.searchParams.set('h',kind==='story'?'1920':'1350')
-  url.searchParams.set('fit','crop')
+  // Never crop an already approved social layout when adapting dimensions.
+  url.searchParams.set('fit','pad')
+  url.searchParams.set('bg','ffffff')
   return url.toString()
 }
 function mediaCheck(items:Media[]|undefined,count:number,kind:'story'|'feed'){

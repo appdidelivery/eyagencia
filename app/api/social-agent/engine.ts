@@ -183,7 +183,9 @@ function publicJpeg(url: string, portrait = true) {
   parsed.searchParams.set('fm', 'jpg')
   parsed.searchParams.set('w', '1080')
   parsed.searchParams.set('h', portrait ? '1350' : '1080')
-  parsed.searchParams.set('fit', 'crop')
+  // Preserve the entire approved artwork; cropping can remove text and logos.
+  parsed.searchParams.set('fit', 'pad')
+  parsed.searchParams.set('bg', 'ffffff')
   return parsed.toString()
 }
 
