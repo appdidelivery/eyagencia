@@ -4,11 +4,15 @@ import { useEffect, useMemo, useState } from "react";
 
 type GoogleLocation = {
   locationId: string;
+  accountId: string;
+  accountIds: string[];
   title?: string;
   storeCode?: string;
   categories?: { primaryCategory?: { displayName?: string } };
   storefrontAddress?: { locality?: string; administrativeArea?: string };
 };
+
+type GoogleAccount = { accountId: string; title: string; type: string; count: number; status: string };
 
 type ReviewItem = {
   review: { id: string; reviewerName?: string; rating: number; comment?: string };
@@ -19,7 +23,13 @@ export default function GoogleConnectionPanel() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [locations, setLocations] = useState<GoogleLocation[]>([]);
-  const [query, setQuery] = useState("Patty");
+  const [query, setQuery] = useState("");
+  const [accounts, setAccounts] = useState<GoogleAccount[]>([]);
+  const [accountFilter, setAccountFilter] = useState("");
+  const [warnings, setWarnings] = useState<string[]>([]);
+  const [visibleCount, setVisibleCount] = useState(24);
+  const [showAccounts, setShowAccounts] = useState(false);
+  const [revision, setRevision] = useState(0);
   const [selected, setSelected] = useState<GoogleLocation | null>(null);
   const [reviews, setReviews] = useState<ReviewItem[]>([]);
   const [reviewMeta, setReviewMeta] = useState<{ count?: number; average?: number; error?: string }>({});
@@ -28,28 +38,38 @@ export default function GoogleConnectionPanel() {
   useEffect(() => {
     (async () => {
       setLoading(true);
+      setError("");
+      setLocations([]);
+      setAccounts([]);
+      setWarnings([]);
+      setSelected(null);
+      setAccountFilter("");
+      setVisibleCount(24);
       try {
         const res = await fetch("/api/reputation/google/locations", { cache: "no-store" });
         const data = await res.json();
         if (!res.ok) throw new Error(data.error || "Google ainda não conectado.");
         setLocations(data.locations || []);
+        setAccounts(data.accounts || []);
+        setWarnings(data.warnings || []);
       } catch (err) {
         setError(err instanceof Error ? err.message : "Google ainda não conectado.");
       } finally {
         setLoading(false);
       }
     })();
-  }, []);
+  }, [revision]);
 
   const filtered = useMemo(() => {
     const term = query.trim().toLowerCase();
-    if (!term) return locations;
-    return locations.filter((item) =>
-      [item.title, item.storeCode, item.categories?.primaryCategory?.displayName]
+    const scoped = accountFilter ? locations.filter(item => item.accountIds?.includes(accountFilter)) : locations;
+    if (!term) return scoped;
+    return scoped.filter((item) =>
+      [item.title, item.storeCode, item.categories?.primaryCategory?.displayName, item.storefrontAddress?.locality]
         .filter(Boolean)
         .some((value) => String(value).toLowerCase().includes(term))
     );
-  }, [locations, query]);
+  }, [locations, query, accountFilter]);
 
   async function selectLocation(location: GoogleLocation) {
     setSelected(location);
@@ -58,7 +78,7 @@ export default function GoogleConnectionPanel() {
     setReviewsLoading(true);
     try {
       const res = await fetch(
-        `/api/reputation/google/reviews?locationId=${encodeURIComponent(location.locationId)}`,
+        `/api/reputation/google/reviews?accountId=${encodeURIComponent(accountFilter || location.accountId)}&locationId=${encodeURIComponent(location.locationId)}`,
         { cache: "no-store" }
       );
       const data = await res.json();
@@ -79,16 +99,16 @@ export default function GoogleConnectionPanel() {
           <p className="text-xs font-black uppercase tracking-[0.18em] text-blue-300">
             Google Business Profile
           </p>
-          <h2 className="mt-1 text-xl font-black">Perfis gerenciados pela conta</h2>
+          <h2 className="mt-1 text-xl font-black">Contas conectadas e perfis</h2>
           <p className="mt-1 text-sm text-slate-400">
-            Conexão oficial OAuth. Publicação automática permanece bloqueada no piloto.
+            Uma autorização lista os perfis acessíveis a este login. Nenhuma publicação automática neste piloto.
           </p>
         </div>
         <a
           href="/api/reputation/google/auth"
           className="inline-flex justify-center rounded-xl bg-blue-500 px-5 py-3 text-sm font-black text-white hover:bg-blue-400"
         >
-          Conectar / reconectar Google
+          Conectar / trocar login Google
         </a>
       </div>
 
@@ -101,19 +121,23 @@ export default function GoogleConnectionPanel() {
       ) : (
         <>
           <div className="mt-5 flex flex-col gap-3 sm:flex-row sm:items-center">
-            <span className="text-sm text-emerald-300">
-              Conectado • {locations.length} perfil(is) acessível(is)
-            </span>
+            <span className="text-sm text-emerald-300">Conectado • {accounts.length} conta(s) • {locations.length} perfil(is) único(s)</span>
+            <button type="button" onClick={() => setRevision(v=>v+1)} className="rounded-xl border border-blue-500/50 px-3 py-2 text-sm font-bold text-blue-200">Atualizar perfis</button>
+            <button type="button" aria-expanded={showAccounts} onClick={() => setShowAccounts(v=>!v)} className="rounded-xl bg-blue-600 px-3 py-2 text-sm font-bold">{showAccounts ? "Ocultar contas" : "Ver contas conectadas"}</button>
             <input
               value={query}
-              onChange={(event) => setQuery(event.target.value)}
-              placeholder="Buscar perfil, ex.: Patty"
+              onChange={(event) => {setQuery(event.target.value);setVisibleCount(24);}}
+              placeholder="Buscar empresa, categoria ou cidade"
               className="w-full rounded-xl border border-slate-700 bg-slate-950 px-4 py-2.5 text-sm outline-none focus:border-blue-400 sm:ml-auto sm:max-w-sm"
             />
           </div>
 
+          {warnings.length > 0 && <div className="mt-4 rounded-xl border border-amber-500/40 p-3 text-sm text-amber-200">Consulta parcial: {warnings.join(" • ")}</div>}
+          {showAccounts && <div className="mt-4 grid gap-2 md:grid-cols-2">{accounts.map(account=><button type="button" key={account.accountId} onClick={()=>{setAccountFilter(account.accountId);setVisibleCount(24);setSelected(null);}} className="rounded-xl border border-slate-700 p-3 text-left"><p className="font-bold">{account.title}</p><p className="text-xs text-slate-400">{account.type} • {account.count} perfil(is) • {account.status==="ok"?"Consultado":"Consulta incompleta"}</p></button>)}</div>}
+          <label className="mt-4 block text-sm text-slate-300">Filtrar conta<select value={accountFilter} onChange={event=>{setAccountFilter(event.target.value);setVisibleCount(24);setSelected(null);}} className="ml-2 rounded-xl border border-slate-700 bg-slate-950 p-2"><option value="">Todas as contas</option>{accounts.map(a=><option key={a.accountId} value={a.accountId}>{a.title}</option>)}</select></label>
+          <p className="mt-3 text-sm text-slate-400">{filtered.length} perfil(is) encontrado(s)</p>
           <div className="mt-4 grid gap-3 md:grid-cols-2">
-            {filtered.slice(0, 20).map((location) => (
+            {filtered.slice(0, visibleCount).map((location) => (
               <button
                 key={location.locationId}
                 type="button"
@@ -129,6 +153,8 @@ export default function GoogleConnectionPanel() {
             ))}
           </div>
 
+          {filtered.length > visibleCount && <button type="button" onClick={()=>setVisibleCount(v=>v+24)} className="mt-4 rounded-xl border border-blue-500/40 px-4 py-2 text-sm text-blue-200">Mostrar mais perfis</button>}
+          {filtered.length===0 && <p className="mt-4 text-sm text-slate-400">Nenhum perfil encontrado neste filtro.</p>}
           {selected && (
             <div className="mt-5 rounded-xl border border-slate-800 bg-slate-950/80 p-4">
               <p className="text-xs font-bold uppercase tracking-wider text-slate-500">Perfil selecionado</p>

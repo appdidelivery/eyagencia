@@ -85,20 +85,9 @@ export async function saveGoogleSession(input: {
   expiresIn?: number;
 }) {
   const store = await cookies();
-  let previous: GoogleSession | undefined;
-
-  const existing = store.get(SESSION_COOKIE)?.value;
-  if (existing) {
-    try {
-      previous = decrypt(existing);
-    } catch {
-      previous = undefined;
-    }
-  }
-
   const session: GoogleSession = {
     accessToken: input.accessToken,
-    refreshToken: input.refreshToken || previous?.refreshToken,
+    refreshToken: input.refreshToken,
     expiresAt: Date.now() + Math.max(60, input.expiresIn || 3600) * 1000,
   };
 
