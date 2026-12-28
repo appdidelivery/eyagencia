@@ -23,7 +23,7 @@ type Brand = {
   approvedImages?: {asset?: {url?: string}}[]
   creativeReferences?: {approved?: boolean;title?: string;visualNotes?: string;url?: string}[]
 }
-type Result = {brand: string; status: string; detail?: string}
+type Result = {brand: string; status: string; detail?: string; instagramPostId?: string | null; facebookPostId?: string | null}
 type GraphJson = {id?: string; status_code?: string; error?: {code?: number; message?: string}}
 
 const TIMEZONE = 'America/Sao_Paulo'
@@ -1139,10 +1139,10 @@ export async function runConsumerSocialPublishing(now = new Date()) {
       } catch {errors.push('Facebook: conferir publicação e registros antes de repetir')}
       const status=errors.length ? (instagramPostId || facebookPostId ? 'partial' : 'failed') : 'published'
       await writeClient.patch(id).set({status,errors,finishedAt:new Date().toISOString()}).commit()
-      results.push({brand:plan.name,status})
+      results.push({brand:plan.name,status,instagramPostId,facebookPostId})
     } catch {
       results.push({brand:plan.name,status:'blocked',detail:'Conferir mídia, autorização Meta e armazenamento; sem repetição automática.'})
     }
   }
-  return {enabled:true,day,results}
+  return {enabled:true,day,hour,results}
 }
