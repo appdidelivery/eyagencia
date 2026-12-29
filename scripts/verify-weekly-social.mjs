@@ -16,7 +16,10 @@ assert.equal(schedule['/api/cron/social-assets'],'15 13 * * 0')
 assert.equal(schedule['/api/cron/eyagencia-carousel'],'45 14 * * 0')
 assert.equal(schedule['/api/cron/eyagencia-crosspost'],'15 16,23 * * 0')
 assert.equal(schedule['/api/cron/social-news'],undefined)
-assert.equal(schedule['/api/cron/weekly-stories'],undefined)
+// Weekly motivation stories distribute the existing Mon/Fri feed package
+// (same category as the crosspost): scheduled since the 29/12/2026 audit so
+// EY feed posts always ship with their story in the same flow.
+assert.equal(schedule['/api/cron/weekly-stories'],'20 13 * * 1,5')
 assert.equal(cron.length,Object.keys(schedule).length,'All scheduled paths must be unique')
 // Only three EYAGENCIA and two Velo primary feed slots remain.
 // Crossposts distribute an existing package, and blog/CRM crons are separate.
