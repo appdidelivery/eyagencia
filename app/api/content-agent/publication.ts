@@ -1,6 +1,6 @@
 import {writeClient} from '../../../sanity/lib/writeClient'
 import {checkArticleQuality} from './quality'
-import {PUBLICATION_QA_MINIMUM, hasBlockingEditorialIssues, isAdvisoryStructureIssue} from './editorialQaPolicy'
+import {PUBLICATION_QA_MINIMUM, hasBlockingEditorialIssues, isAdvisoryStructureIssue, normalizeEditorialIssues} from './editorialQaPolicy'
 import {evidenceCoverage, fetchEditorialEvidence, inspectFactEvidence} from './evidence'
 import {generateUploadAndAttachFeaturedImage} from './image'
 
@@ -39,7 +39,7 @@ export function autonomousPublicationDecision(
     reasons.push('Publicação autônoma exige nota mínima de ' + AUTONOMOUS_MIN_QA_SCORE + '.')
   }
   if (qa.publicationRisk !== 'low') reasons.push('Risco editorial não é baixo.')
-  if (hasBlockingEditorialIssues(qa.issues)) {
+  if (hasBlockingEditorialIssues(normalizeEditorialIssues(qa.issues))) {
     reasons.push('QA sem inventário editorial ou com apontamentos pendentes.')
   }
   if (!Array.isArray(article.sources) || article.sources.length < 2) {

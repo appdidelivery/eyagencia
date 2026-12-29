@@ -33,7 +33,14 @@ export async function generateUploadAndAttachFeaturedImage(args: {
   article: RecordObject
   jobId?: string | null
 }) {
-  const generated = await generateFeaturedImage(args.article)
+  let generated = await generateFeaturedImage(args.article)
+  if (!generated.ok && generated.status === 'generation_failed') {
+    // One bounded retry: a single transient GPT Image failure must not veto
+    // an otherwise approved article for the whole day (25/12/2026: both
+    // slots were lost to a cover generation failure after QA approval).
+    console.warn('[content-agent] featured_image_retry', JSON.stringify({postId: args.postId}))
+    generated = await generateFeaturedImage(args.article)
+  }
   if (!generated.ok) {
     if (args.jobId) {
       await writeClient.patch(args.jobId).set({
