@@ -95,11 +95,19 @@ async function sourceExists(pkg:Package){
 }
 
 async function findPackage():Promise<Package|null>{
-  const since=new Date(Date.now()-15*86400000).toISOString()
+  // Eligibility follows the carousel's own publish moment, never only the
+  // source article's age. The carousel accepts articles up to 21 days old,
+  // but this lookup used to require the article to be at most 15 days old:
+  // on 27/12/2026 the Sunday carousel published an article from 08/12 and
+  // both crosspost slots answered nothing_pending, so Facebook and the
+  // stories never went out. A package now qualifies when its carousel was
+  // published in the last 10 days and the article is at most 30 days old.
+  const since=new Date(Date.now()-30*86400000).toISOString()
+  const recent=new Date(Date.now()-10*86400000).toISOString()
   const rows=await writeClient.fetch<Package[]>(
     '*[_type=="socialPackage" && defined(instagramCarouselPostId) && '+
     'defined(sourcePublishedAt) && sourcePublishedAt >= $since && '+
-    'publishedAt >= $socialStart && '+
+    'publishedAt >= $socialStart && publishedAt >= $recent && '+
     '!(crosspostStatus in ["publishing","verification_required"]) && '+
     'coalesce(crosspostAttempts,0)<3 && '+
     '(!defined(facebookCarouselPostId) || count(instagramStoryPosts)!=4)] '+
@@ -108,7 +116,7 @@ async function findPackage():Promise<Package|null>{
     'carouselMedia[]{index,imageUrl},storyMedia[]{index,imageUrl},'+
     'facebookCarouselPostId,facebookPublishStatus,instagramStoryPosts[]{_key,index,postId},'+
     'instagramStoryStatus,crosspostStatus,crosspostAttempts}',
-    {since,socialStart:'2026-11-08T03:00:00.000Z'},
+    {since,recent,socialStart:'2026-11-08T03:00:00.000Z'},
   )
   return rows[0]||null
 }

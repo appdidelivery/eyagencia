@@ -2,7 +2,7 @@ import {randomUUID} from 'crypto'
 import {checkArticleQuality, stripUnsupportedYearClaims, testArticleQuality} from '../quality'
 import {createMethodologicalDraft} from '../editorialTemplate'
 import {recoveryGuides} from '../recoveryGuides'
-import {editorialQaApproved, preferEditorialCandidate, repairSeoMetadata, isAdvisoryStructureIssue} from '../editorialQaPolicy'
+import {editorialQaApproved, preferEditorialCandidate, repairSeoMetadata, isAdvisoryStructureIssue, normalizeEditorialIssues} from '../editorialQaPolicy'
 import {testAutonomousPublishing} from '../publication'
 import {NextRequest, NextResponse} from 'next/server'
 import {writeClient} from '../../../../sanity/lib/writeClient'
@@ -112,14 +112,16 @@ function parseJson(text: string, stage: string): JsonObject {
   }
 }
 
-// The free provider currently enforces five requests/minute per region.
-// Spread a single editorial run across the window instead of exhausting the
-// quota during fact-check and losing the final review. No paid model fallback.
+// The free provider currently enforces five requests/minute per region
+// (one call every 12s). Spread a single editorial run across the window
+// instead of exhausting the quota during fact-check and losing the final
+// review. 13s keeps a safety margin above the 12s floor while no longer
+// wasting ~3s per call of the 300s function budget. No paid model fallback.
 let nextEditorialCallAt = 0
 async function throttleEditorialCall() {
   const now = Date.now()
   const delay = Math.max(0, nextEditorialCallAt - now)
-  nextEditorialCallAt = Math.max(now, nextEditorialCallAt) + 16000
+  nextEditorialCallAt = Math.max(now, nextEditorialCallAt) + 13000
   if (delay) await new Promise<void>((resolve) => setTimeout(resolve, delay))
 }
 
@@ -190,6 +192,9 @@ async function callAgent(args: {
       },
       body: JSON.stringify(payload),
       cache: 'no-store',
+      // A single hung gateway call must not consume the whole function
+      // budget; the run-level budget guard below decides what still fits.
+      signal: AbortSignal.timeout(100000),
     })
     // No paid-model fallback. One bounded retry for temporary gateway outages
     // or provider throttling; factual and publication QA remain unchanged.
@@ -694,6 +699,26 @@ export async function POST(request: NextRequest) {
   const targetKeyword = body.targetKeyword?.trim() || DEFAULT_KEYWORD
   const audience = body.audience?.trim() || DEFAULT_AUDIENCE
   const startedAt = new Date().toISOString()
+  const runStartedMs = Date.now()
+  // The platform limit is 300s and the cron still needs budget after this
+  // route returns (evidence re-check, cover generation, publication).
+  // Optional repair stages are skipped when they no longer fit, so a slow
+  // free-model day degrades to the best candidate already produced and the
+  // draft is always saved, instead of the function being killed at the
+  // platform timeout with nothing persisted (29/12/2026, 09:30 slot).
+  const RUN_BUDGET_MS = 200_000
+  const budgetAllows = (neededMs: number) => Date.now() - runStartedMs + neededMs <= RUN_BUDGET_MS
+  const skipForBudget = (stage: string, neededMs: number) => {
+    if (budgetAllows(neededMs)) return false
+    console.info('[content-agent] stage_skipped_budget', JSON.stringify({
+      topic, stage, elapsedMs: Date.now() - runStartedMs, neededMs,
+    }))
+    return true
+  }
+  const normalizeQa = (verdict: JsonObject): JsonObject =>
+    verdict && Array.isArray(verdict.issues)
+      ? {...verdict, issues: normalizeEditorialIssues(verdict.issues)}
+      : verdict
 
   try {
     // Source retrieval is independent of the language model and never invokes a paid API.
@@ -935,7 +960,7 @@ export async function POST(request: NextRequest) {
     // reuses a known slug. The alternative must pass the full independent QA.
     const knownSlugs = new Set(avoidDuplicates.map((item) => slugify(item.slug)))
     const initialSlug = slugify(String(article.slug || article.title || topic))
-    if (knownSlugs.has(initialSlug)) {
+    if (knownSlugs.has(initialSlug) && !skipForBudget('duplicate_rewrite', 60000)) {
       console.warn('[content-agent] editor_duplicate_detected', JSON.stringify({topic, slug: initialSlug}))
       try {
         const alternate = await callAgent({
@@ -996,14 +1021,15 @@ export async function POST(request: NextRequest) {
         '\n\nPROBLEMAS ESTRUTURAIS (validação independente):\n' + JSON.stringify(structuralIssues) +
         '\n\nRetorne JSON com: passed (boolean), score (0-100), issues, fixes e publicationRisk (low|medium|high). Considere passed somente com score >= 65, risco baixo e nenhum problema bloqueante. Registre sugestões puramente opcionais de estilo como {severity:"low",dimension:"style",blocking:false,detail:"..."}; problemas factuais, fontes inválidas, conteúdo vazio ou risco grave bloqueiam; SEO, estilo, redundância leve e formato são observações explícitas severity low, dimension seo/style/structure/repetition, blocking false.',
     })
-    let qaResult = parseJson(qa.text, 'qa')
+    let qaResult = normalizeQa(parseJson(qa.text, 'qa'))
     let revisionAttempted = false
     // One bounded editorial rewrite, only when the underlying facts themselves
     // have traceable evidence; never use rewrites to wash unverified facts.
     if (
       Array.isArray(safeFactCheck.approvedFacts) &&
       safeFactCheck.approvedFacts.length >= 2 &&
-      needsRepair(qaResult, article, structuralIssues)
+      needsRepair(qaResult, article, structuralIssues) &&
+      !skipForBudget('editorial_revision', 75000)
     ) {
       try {
         const repair = await callAgent({
@@ -1032,7 +1058,7 @@ export async function POST(request: NextRequest) {
               '\n\nFALHAS DOCUMENTAIS DE RASCUNHOS ANTERIORES (já descartadas):\n' + JSON.stringify(factEvidenceIssues) +
               '\n\nFALHAS INDEPENDENTES NA VERSÃO REVISADA:\n' + JSON.stringify(revisedIssues),
           })
-          const revisedVerdict = parseJson(finalQa.text, 'QA pós-revisão')
+          const revisedVerdict = normalizeQa(parseJson(finalQa.text, 'QA pós-revisão'))
           const currentChecks = candidateIssues(article, structuralIssues)
           const revisedChecks = candidateIssues(revisedArticle, revisedIssues)
           if (preferEditorialCandidate(qaResult, currentChecks, revisedVerdict, revisedChecks)) {
@@ -1051,7 +1077,8 @@ export async function POST(request: NextRequest) {
     // independently retrieved evidence. Neither the editor nor QA may bypass
     // deterministic checks or assign approval just to fill a publishing slot.
     if (supportedFacts.length >= 2 &&
-        needsRepair(qaResult, article, structuralIssues)) {
+        needsRepair(qaResult, article, structuralIssues) &&
+        !skipForBudget('targeted_repair', 75000)) {
       try {
         const focusedEditor = await callAgent({
           maxOutputTokens: 7500,
@@ -1094,7 +1121,7 @@ export async function POST(request: NextRequest) {
               '\nARTIGO: ' + JSON.stringify(candidate) +
               '\nPROBLEMAS INDEPENDENTES: ' + JSON.stringify(candidateStructural),
           })
-          const verdict = parseJson(candidateQa.text, 'QA independente da revisão direcionada')
+          const verdict = normalizeQa(parseJson(candidateQa.text, 'QA independente da revisão direcionada'))
           const currentChecks = candidateIssues(article, structuralIssues)
           const nextChecks = candidateIssues(candidate, candidateStructural)
           const improved = preferEditorialCandidate(qaResult, currentChecks, verdict, nextChecks)
@@ -1123,7 +1150,8 @@ export async function POST(request: NextRequest) {
     const eligibleTopic = /e[\s-]?commerce|com[eé]rcio eletr[oô]nico/i.test(topic) &&
       /intelig[eê]ncia artificial|\bIA\b/i.test(topic)
     if (eligibleTopic &&
-        needsRepair(qaResult, article, structuralIssues)) {
+        needsRepair(qaResult, article, structuralIssues) &&
+        !skipForBudget('methodological_fallback', 40000)) {
       const sources = evidenceBundle.sources.map(({title, url}) => ({title, url}))
       const candidates = [...recoveryGuides(topic, sources), createMethodologicalDraft(sources)]
       // Check raw drafts AND published posts. Choose at most one fresh
@@ -1157,7 +1185,7 @@ export async function POST(request: NextRequest) {
               JSON.stringify(evidenceBundle.sources.map(({title, url}) => ({title, url}))) +
               '\n\nFATOS COM EVIDÊNCIA:\n' + JSON.stringify(supportedFacts),
           })
-          const checked = parseJson(audit.text, 'QA do guia metodológico')
+          const checked = normalizeQa(parseJson(audit.text, 'QA do guia metodológico'))
           if (editorialQaApproved(checked) && candidateIssues(guide, guideIssues).length === 0) {
             article = guide
             qaResult = checked

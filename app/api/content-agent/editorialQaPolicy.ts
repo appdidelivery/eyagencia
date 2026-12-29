@@ -1,5 +1,32 @@
 export const PUBLICATION_QA_MINIMUM = 65
 
+// QA models sometimes answer with {type} instead of {dimension} and omit the
+// blocking flag entirely (27/12/2026: a QA 88 article was blocked solely by
+// the inventory check because two pure style notes arrived in that shape).
+// Normalize the schema WITHOUT weakening the gate: the dimension is recovered
+// from `type` when absent, and `blocking` is only defaulted to false when the
+// issue is low severity AND its dimension is one of the categories the QA
+// contract itself defines as non-blocking observations. Medium/high severity,
+// factual or source dimensions, unknown dimensions and malformed entries are
+// returned untouched and therefore remain blocking.
+const ADVISORY_DIMENSIONS = ['style','seo','structure','clarity','repetition','format','metadata','geo']
+export function normalizeEditorialIssues(issues: unknown): unknown {
+  if (!Array.isArray(issues)) return issues
+  return issues.map(issue => {
+    if (!issue || typeof issue !== 'object' || Array.isArray(issue)) return issue
+    const item = {...(issue as Record<string, unknown>)}
+    if (item.dimension === undefined && typeof item.type === 'string') {
+      item.dimension = item.type
+    }
+    if (item.blocking === undefined &&
+        String(item.severity) === 'low' &&
+        ADVISORY_DIMENSIONS.includes(String(item.dimension))) {
+      item.blocking = false
+    }
+    return item
+  })
+}
+
 export function hasBlockingEditorialIssues(issues: unknown): boolean {
   if (!Array.isArray(issues)) return true
   return issues.some(issue => {
@@ -16,7 +43,7 @@ export function hasBlockingEditorialIssues(issues: unknown): boolean {
 export function editorialQaApproved(qa: Record<string, unknown>): boolean {
   return typeof qa.passed === 'boolean' && typeof qa.score === 'number' &&
     Number.isFinite(qa.score) && qa.score >= PUBLICATION_QA_MINIMUM && qa.score <= 100 &&
-    qa.publicationRisk === 'low' && !hasBlockingEditorialIssues(qa.issues)
+    qa.publicationRisk === 'low' && !hasBlockingEditorialIssues(normalizeEditorialIssues(qa.issues))
 }
 
 // Reuse only existing article text; never synthesize a factual claim or
