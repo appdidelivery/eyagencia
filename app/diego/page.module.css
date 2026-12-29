@@ -68,6 +68,8 @@
 .cardToggle{background:none;border:0;cursor:pointer;font:inherit;font-size:10.5px;font-weight:800;letter-spacing:.07em;color:#7fe3ab;padding:4px 2px}
 .cardToggle:hover,.cardToggle:focus-visible{text-decoration:underline}
 .featuredCard .cardToggle{color:#0c5031}
+.eyCard .cardToggle{color:#81f4b4}
+.eyCard .cardDetails{color:#b4ddc8}
 .bookCard .cardToggle{color:#f0c879}
 .veloCard .cardToggle{color:#ff9b3b}
 .btcCard .cardToggle{color:#ffb45b}
