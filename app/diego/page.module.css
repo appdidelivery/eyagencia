@@ -50,3 +50,97 @@
 
 /* Capa oficial em proporção original, sem recorte. */
 .bookCard .cardIcon{flex:0 0 64px;width:64px;height:94px;padding:0;border-radius:5px;overflow:hidden;background:#0c0a06;box-shadow:0 4px 14px #0006}.bookCard .cardIcon img{display:block;width:100%;height:100%;object-fit:contain;border-radius:4px}.bookCard{min-height:122px}@media(max-width:480px){.bookCard .cardIcon{flex-basis:52px;width:52px;height:77px}.bookCard{min-height:105px}}
+
+/* ===== Interatividade da bio: typewriter, quiz, seletor, acordeão, carrossel ===== */
+.srOnly{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+.typeWord{color:#64e5a8;white-space:nowrap}
+.caret{display:inline-block;width:2px;height:.92em;margin-left:2px;vertical-align:-.1em;background:#64e5a8;animation:caretBlink 1.05s steps(1) infinite}
+@keyframes caretBlink{50%{opacity:0}}
+
+/* Cartões com casca: link principal + detalhes expansíveis */
+.cardShell{flex-direction:column;align-items:stretch;gap:0;padding:0;transition:transform .18s,border-color .18s,background .18s,opacity .25s,box-shadow .25s}
+.cardMain{display:flex;align-items:center;gap:12px;padding:13px 14px;color:inherit;text-decoration:none;flex:1;min-height:inherit}
+.cardDetails{padding:2px 16px 6px 70px;margin:0;font-size:11.5px;line-height:1.7;color:#b9d6c3}
+.featuredCard .cardDetails{color:#165d3a}
+.bookCard .cardDetails{padding-left:92px;color:#e2cfab}
+.eyCard .cardDetails,.veloCard .cardDetails{padding-left:102px}
+.cardToggleRow{display:flex;justify-content:flex-end;padding:0 12px 9px;margin-top:-3px}
+.cardToggle{background:none;border:0;cursor:pointer;font:inherit;font-size:10.5px;font-weight:800;letter-spacing:.07em;color:#7fe3ab;padding:4px 2px}
+.cardToggle:hover,.cardToggle:focus-visible{text-decoration:underline}
+.featuredCard .cardToggle{color:#0c5031}
+.eyCard .cardToggle{color:#81f4b4}
+.eyCard .cardDetails{color:#b4ddc8}
+.bookCard .cardToggle{color:#f0c879}
+.veloCard .cardToggle{color:#ff9b3b}
+.btcCard .cardToggle{color:#ffb45b}
+.cardDim{opacity:.4;filter:saturate(.55)}
+.cardMatch{box-shadow:0 0 0 1.5px rgba(100,229,168,.55),0 12px 30px rgba(20,160,100,.14)}
+@media(max-width:480px){.cardDetails{padding-left:66px}.bookCard .cardDetails{padding-left:76px}.eyCard .cardDetails,.veloCard .cardDetails{padding-left:80px}.cardMain{gap:9px;padding:12px 10px}}
+
+/* Seletor "O que tu procura?" */
+.selector{margin-bottom:15px}
+.selectorLabel{font-size:10px;letter-spacing:.16em;font-weight:900;color:#91f2b5;margin:0 0 9px}
+.selectorChips{display:flex;gap:7px;flex-wrap:wrap}
+.chipBtn{font:inherit;font-size:11px;font-weight:800;color:#c5f1d3;padding:9px 13px;background:rgba(60,145,99,.13);border:1px solid rgba(105,233,152,.25);border-radius:30px;cursor:pointer;transition:background .18s,border-color .18s,color .18s,transform .18s}
+.chipBtn:hover{transform:translateY(-1px);border-color:#63dfa1}
+.chipBtnActive{background:linear-gradient(111deg,#66efa9,#31cb8a);color:#082518;border-color:#8bf9bc}
+.selectorHint{font-size:11px;line-height:1.65;color:#9cbda9;margin:10px 2px 0}
+.selectorHint strong{color:#c5f1d3}
+
+/* Quiz "Conte meu projeto" */
+.quiz{margin-top:26px;border-radius:20px;padding:22px;background:linear-gradient(135deg,rgba(36,104,72,.30),rgba(12,36,26,.88));border:1px solid rgba(129,236,161,.28);box-shadow:0 16px 44px rgba(0,0,0,.16)}
+.quizTitle{font-size:19px;font-weight:880;letter-spacing:-.025em;margin:12px 0 8px;line-height:1.3}
+.quizSub{font-size:12px;line-height:1.7;color:#b5cebe;margin:0}
+.quizMeta{display:flex;justify-content:space-between;font-size:10px;font-weight:800;letter-spacing:.1em;color:#91f2b5;margin-top:18px}
+.quizProgress{height:6px;border-radius:99px;background:rgba(255,255,255,.09);overflow:hidden;margin-top:7px}
+.quizProgressFill{height:100%;border-radius:99px;background:linear-gradient(90deg,#55e6a6,#ff8a5c);transition:width .35s ease}
+.quizQuestion{font-size:14.5px;font-weight:800;margin:17px 0 0;letter-spacing:-.01em}
+.quizOptions{display:grid;gap:8px;margin-top:13px}
+.quizOption{font:inherit;text-align:left;padding:13px 14px;border-radius:13px;background:rgba(255,255,255,.045);border:1px solid rgba(169,236,190,.20);color:#f3fff7;font-size:13px;font-weight:700;cursor:pointer;transition:border-color .15s,background .15s,transform .15s}
+.quizOption:hover{border-color:#63dfa1;transform:translateY(-1px)}
+.quizOptionSelected{border-color:#64e5a8;background:rgba(44,124,82,.4)}
+.quizFields{display:grid;gap:9px;margin-top:13px}
+.quizInput{font:inherit;width:100%;box-sizing:border-box;padding:12px 13px;border-radius:12px;background:rgba(6,17,15,.65);border:1px solid rgba(169,236,190,.24);color:#effff4;font-size:13.5px;resize:vertical}
+.quizInput::placeholder{color:#7d9c89}
+.quizInput:focus{outline:none;border-color:#64e5a8;box-shadow:0 0 0 2px rgba(100,229,168,.22)}
+textarea.quizInput{margin-top:13px}
+.quizActions{display:flex;justify-content:space-between;align-items:center;gap:9px;margin-top:14px}
+.quizBack{font:inherit;background:none;border:1px solid rgba(169,236,190,.3);color:#c5f1d3;font-size:11.5px;font-weight:800;padding:10px 14px;border-radius:11px;cursor:pointer}
+.quizBack:hover{border-color:#63dfa1}
+.quizNext,.quizSubmit{font:inherit;border:0;cursor:pointer;font-size:12.5px;font-weight:880;padding:12px 18px;border-radius:12px;color:#fff;background:linear-gradient(111deg,#ff8a5c,#ff6b3d);box-shadow:0 10px 24px rgba(255,107,61,.25);transition:transform .15s,opacity .15s}
+.quizNext:hover,.quizSubmit:hover{transform:translateY(-1px)}
+.quizNext:disabled,.quizSubmit:disabled{opacity:.45;cursor:not-allowed;transform:none}
+.quizError{color:#ffb4a2;font-size:11.5px;line-height:1.6;margin:11px 0 0}
+.quizSuccess{text-align:center;padding:16px 4px 4px}
+.quizCheck{display:grid;place-items:center;width:52px;height:52px;margin:0 auto 12px;border-radius:50%;background:linear-gradient(135deg,#66efa9,#31cb8a);color:#082518;font-size:25px;font-weight:900;box-shadow:0 12px 28px rgba(20,180,105,.3)}
+.quizSuccess strong{font-size:15.5px}
+.quizSuccess p{font-size:12px;line-height:1.7;color:#b5cebe;margin:8px auto 14px;max-width:380px}
+.quizSuccess .quizBack{display:inline-block}
+.quizTestNote{font-size:10.5px;color:#ffcf9e}
+.honeypot{position:absolute;left:-9999px;top:auto;width:1px;height:1px;opacity:0;pointer-events:none}
+@media(max-width:480px){.quiz{padding:19px 16px}.quizTitle{font-size:17px}}
+
+/* Carrossel de cases */
+.carouselSection{margin-top:30px}
+.carousel{display:flex;gap:10px;overflow-x:auto;scroll-snap-type:x mandatory;padding:4px 2px 12px;scrollbar-width:thin;scrollbar-color:rgba(100,229,168,.4) transparent}
+.carouselItem{flex:0 0 66%;max-width:248px;scroll-snap-align:start;border-radius:16px;overflow:hidden;border:1px solid rgba(169,236,190,.16);background:rgba(255,255,255,.03);text-decoration:none;color:inherit;transition:transform .18s,border-color .18s}
+.carouselItem:hover{transform:translateY(-2px);border-color:#63dfa1}
+.carouselImg{position:relative;display:block;aspect-ratio:4/3;background:#0d2318}
+.carouselImg img{object-fit:cover}
+.carouselImgContain{background:#f4f7f2}
+.carouselImgContain img{object-fit:contain;padding:14px;box-sizing:border-box}
+.carouselText{display:flex;flex-direction:column;gap:3px;padding:11px 12px 13px}
+.carouselText small{font-size:8.5px;letter-spacing:.14em;font-weight:900;color:#7fe3ab}
+.carouselText strong{font-size:12.5px;line-height:1.4;font-weight:820}
+.building{font-weight:900;letter-spacing:.12em;font-size:9px;display:flex;align-items:center;gap:8px;color:#9dbaa9}
+
+/* Faixa Velo Social (em breve) */
+.veloStrip{margin-top:26px;min-height:79px;border:1px dashed rgba(169,236,190,.3);display:flex;align-items:center;gap:12px;border-radius:17px;padding:13px 14px;color:#f3fff7;background:rgba(30,57,43,.27)}
+.veloStrip .cardKicker{color:#a7c7b0;letter-spacing:.12em}
+@media(max-width:480px){.veloStrip{gap:9px;padding:12px 10px}}
+
+/* Botão de WhatsApp dinâmico */
+.whatsappBtn{display:flex;align-items:center;justify-content:center;gap:10px;margin-top:16px;padding:15px 16px;border-radius:15px;background:linear-gradient(111deg,#2bd46b,#1eb85a);color:#fff;font-size:13.5px;font-weight:880;text-decoration:none;box-shadow:0 14px 30px rgba(30,184,90,.25);transition:transform .18s,filter .18s}
+.whatsappBtn:hover,.whatsappBtn:focus-visible{transform:translateY(-2px);filter:brightness(1.06)}
+
+@media(prefers-reduced-motion:reduce){.caret{animation:none}.quizProgressFill{transition:none}.cardShell,.chipBtn,.quizOption,.whatsappBtn,.carouselItem{transition:none}}
